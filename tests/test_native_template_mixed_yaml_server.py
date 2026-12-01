@@ -600,6 +600,50 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 actor_id='native-admin', guard=lambda: None, refresh=refresh)
         self.assertFalse(runtime.operation_lock.locked())
 
+    async def test_retained_mixed_review_reads_foreign_device_delta_without_adopting_it(self):
+        """A lease-held read exposes only the independent device document delta."""
+        from homeassistant.config_entries import ConfigEntry
+        from types import MappingProxyType
+        runtime, mapping, _, _, _ = await self.data()
+        hass = self.f.hass
+        entry = ConfigEntry(version=1, minor_version=1, domain='input_boolean',
+            title='Independent review-gap device', source='user', unique_id='mixed-review-gap-device',
+            data={}, options={}, discovery_keys=MappingProxyType({}), subentries_data=[])
+        hass.config_entries._entries[entry.entry_id] = entry
+        await hass.config_entries._store.async_save(hass.config_entries._data_to_save())
+        foreign_device = self.f.device.async_get_or_create(config_entry_id=entry.entry_id,
+            identifiers={('input_boolean', 'mixed-review-gap-unrelated')}, name='Before review gap')
+        await self.f.device._store.async_save(self.f.device._data_to_save())
+        await hass.async_block_till_done()
+        async def refresh():
+            self.assertTrue(runtime.operation_lock.locked())
+        review = await runtime.native_yaml_prepare(hass, mapping, actor_id='native-admin',
+            guard=lambda: None, refresh=refresh)
+        operation, fingerprint = review['operation_id'], review['fingerprint']
+        plan = runtime.reviews[operation].plan
+        factory = self.module('__init__')._yaml_factory_for_plan(runtime.preparations, plan)
+
+        async def capture():
+            async with runtime.operation_lock:
+                return await factory.capture_prepared_mixed_witnesses(hass, operation, plan,
+                    guard=lambda: None, refresh=refresh)
+
+        before = await capture()
+        self.f.device.async_update_device(foreign_device.id, name='review-gap foreign device')
+        await self.f.device._store.async_save(self.f.device._data_to_save())
+        await hass.async_block_till_done()
+        after = await capture()
+        before_files = {row.key: row.raw for row in before.files}
+        after_files = {row.key: row.raw for row in after.files}
+        self.assertEqual((after.operation_id, after.fingerprint, after.evidence_sha256),
+                         (operation, fingerprint, before.evidence_sha256))
+        self.assertEqual(before_files['core.config_entries'], after_files['core.config_entries'])
+        self.assertEqual(before_files['core.entity_registry'], after_files['core.entity_registry'])
+        self.assertNotEqual(before_files['core.device_registry'], after_files['core.device_registry'])
+        self.assertIsNone(await runtime.journal.load(operation))
+        self.assertIn(operation, runtime.reviews)
+        self.assertEqual(runtime.reviews[operation].plan, plan)
+
     async def test_retained_review_actual_dependents_forward_and_fresh_reverse(self):
         await self._mixed_flow(retained=True)
 

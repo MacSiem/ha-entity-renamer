@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 import uuid
 
@@ -25,6 +26,21 @@ from .native_template_yaml import (NativeTemplateYAMLRuntimeReadback,
 from .native_template_composition import TemplateComposition, MixedTemplateComposition, encode_composition
 from .prepared import native_prepared_store, encode_change, decode_change, canonical_digest
 from .journal import native_journal
+
+
+@dataclass(frozen=True)
+class MixedPreIntentWitnesses:
+    """One read-only, lease-held view of a retained mixed review.
+
+    This is deliberately neither a receipt nor an admission token.  In
+    particular, the device document is returned as an observation so a future
+    coordinator can classify an independently written delta without replacing
+    the retained review's ORIGINAL.
+    """
+    operation_id: str
+    fingerprint: str
+    evidence_sha256: str
+    files: tuple[NativeInputFile, ...]
 
 
 def _need(value, reason):
@@ -614,6 +630,41 @@ class NativeTemplateYAMLServer:
             input_state=state, physical_check=self.consumers.physical)
         self._scope()
         return value
+
+    async def capture_pre_intent_mixed_witnesses(self):
+        """Read all retained mixed witnesses before any intent exists.
+
+        The two full continuation checks bracket the pinned native observation.
+        They retain the existing YAML/reference/entity/history fences; only a
+        separately observed device document can differ and it is not adopted.
+        Apply deliberately does not call this helper.
+        """
+        _need(_mixed_composition(self.composition) and self.bound and not self.used
+              and self.chain.active is None, 'mixed_preintent_scope_invalid')
+        state = self.chain.reconstruct_inputs()
+        _need(state.head == self.chain.root_digest, 'mixed_preintent_not_pristine')
+        await self._common(False, initial=True)
+        observed = await self._observe(state)
+        self._scope()
+        expected = {row.key: row.raw for row in self.chain.baseline.files}
+        actual = {row.key: row.raw for row in observed.files}
+        _need(set(actual) == set(expected)
+              and all(actual[key] == expected[key] for key in ('core.config_entries',
+                                                               'core.entity_registry')),
+              'mixed_preintent_protected_native_changed')
+        await self._common(False, initial=True)
+        self._scope()
+        return MixedPreIntentWitnesses(self.operation_id, self.plan.fingerprint,
+                                       self.evidence.sha256, observed.files)
+
+    @classmethod
+    async def capture_prepared_mixed_witnesses(cls, hass, operation_id, plan, *, guard, refresh):
+        """Open an existing review solely to capture its pre-intent witnesses."""
+        session = await cls.bind_prepared(hass, operation_id, plan, guard=guard, refresh=refresh)
+        try:
+            return await session.capture_pre_intent_mixed_witnesses()
+        finally:
+            session.close()
 
     async def _fresh_stores(self, expected, *, allow_active=False):
         preps, journal = native_prepared_store(self.hass), native_journal(self.hass)
