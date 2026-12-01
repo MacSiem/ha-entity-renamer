@@ -143,6 +143,17 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         fresh = rr.RegistryReceiptChain.reopen(fresh_store, operation, plan, f.receipt,
                                               {'foreign-change': digest})
         self.assertEqual(fresh.accepted_documents()['core.device_registry']['data'], foreign_document)
+        if owned_device:
+            # A new native registry and Store instance read the persisted file;
+            # the original live manager and the receipt cache are not consulted.
+            from homeassistant.helpers import device_registry as dr
+            from homeassistant.helpers.json import _orjson_bytes_default_encoder
+            cold = dr.DeviceRegistry(f.hass)
+            await cold.async_load()
+            self.assertEqual(json.loads(_orjson_bytes_default_encoder(cold._data_to_save())),
+                             foreign_document)
+            self.assertEqual({row.id for row in f.entity.entities.values()
+                              if row.device_id == change.identity}, {f.row.id, f.other.id})
 
     async def test_native_foreign_device_add_pre_intent(self):
         await self._foreign_device_before_intent('add')
