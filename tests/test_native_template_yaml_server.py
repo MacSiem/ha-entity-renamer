@@ -29,7 +29,7 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def data(self, *, multiple=False, variant='mixed', binary_extra=None,
                    uidless=False, duplicate_uidless=False, uidless_alias=False,
-                   source_consumers=False):
+                   source_consumers=False, foreign_device=False):
         from homeassistant.const import __version__
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
@@ -41,6 +41,12 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(self, 'receipt'))
         self.assertFalse(hasattr(self, 'evidence'))
         hass, root = self.f.hass, self.f.root
+        if foreign_device:
+            self.foreign_device = self.f.device.async_get_or_create(
+                config_entry_id=self.f.entry.entry_id,
+                identifiers={('input_boolean', 'mixed-drift-unrelated')}, name='Before drift')
+            await self.f.device._store.async_save(self.f.device._data_to_save())
+            await hass.async_block_till_done()
         self.assertEqual(hass.config_entries.async_entries('template'), [])
         if source_consumers:
             from homeassistant.config import async_hass_config_yaml
@@ -109,11 +115,24 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             for p in async_get_platforms(self.f.hass, 'template') for e in p.entities.values()}, self.identities)
 
     async def flow(self, *, multiple=False, variant='mixed', uidless=False,
-                   source_consumers=False):
+                   source_consumers=False, foreign_device=False):
         runtime, mapping, uuids, original = await self.data(
             multiple=multiple, variant=variant, uidless=uidless,
-            **({'source_consumers': True} if source_consumers else {}))
+            **({'source_consumers': True} if source_consumers else {}),
+            foreign_device=foreign_device)
         hass = self.f.hass
+        if foreign_device:
+            io_type = self.module('native_registry').NativeRegistryIO
+            native_mutate = io_type.mutate
+            interleaved = []
+            def mutate_with_independent_device(io, change, target):
+                result = native_mutate(io, change, target)
+                if io.hass is hass and not interleaved:
+                    interleaved.append(result)
+                    self.f.device.async_update_device(self.foreign_device.id, name='After drift')
+                    hass.async_create_task(self.f.device._store.async_save(self.f.device._data_to_save()))
+                return result
+            self.enterContext(patch.object(io_type, 'mutate', mutate_with_independent_device))
         for value in (5, 7):
             await self.stimulus(value)
         factory = self.module('native_template_yaml_server').NativeTemplateYAMLServer
@@ -174,6 +193,9 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 'foreground YAML server reverse', eager_start=False)
             reverse = await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
             self.assertEqual(reverse['state'], 'rolled_back')
+            if foreign_device:
+                self.assertEqual(len(interleaved), 1)
+                self.assertEqual(self.f.device.async_get(self.foreign_device.id).name, 'After drift')
             self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original)
             final = await runtime.journal.load(result['operation_id'])
             self.assertEqual(final.plan.native_inputs, original_ref)
@@ -220,6 +242,9 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nonempty_source_corpus_mixed_forward_and_fresh_reverse(self):
         await self.flow(variant='mixed', source_consumers=True)
+
+    async def test_mixed_forward_and_fresh_reverse_with_foreign_device_update(self):
+        await self.flow(variant='mixed', source_consumers=True, foreign_device=True)
 
     async def test_handoff_root_last_guard_refusal_restores_bindings_and_monitors(self):
         await self._handoff_root_guard_refusal('witness')
