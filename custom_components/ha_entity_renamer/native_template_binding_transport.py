@@ -811,7 +811,8 @@ class NativeTemplateBindingTransport:
                     slot.template = row['replacements'][id(template)]
                 entity._template_attrs = {row['replacements'][id(t)]: slots for t, slots in row['attrs'].items()}
                 entity._template_result_info = row['new']
-                if self.runtime.native.version not in ('2026.11.0', '2026.11.1'):
+                from .native_template_consumers import _cleanup_entity_owned
+                if not _cleanup_entity_owned(self.runtime.native.version):
                     entity._on_remove[row['index']] = row['new'].async_remove
                 # Retain the exact installed graph for the final pre-API fence
                 # and for a checked pre-attempt undo. Strong references prevent
