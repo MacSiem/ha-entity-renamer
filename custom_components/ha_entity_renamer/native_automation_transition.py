@@ -37,7 +37,8 @@ class NativeAutomationTransition:
         from homeassistant.helpers.entity_component import EntityComponent
         _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1'))
         self.core111 = __version__ == '2026.11.1'
-        _need(not self.core111 or allow_running is True and targets is None)
+        _need(not self.core111 or (allow_running is True and targets is None)
+              or (allow_running is False and type(targets) is tuple and bool(targets)))
         factory = native
         if self.core111:
             from homeassistant.components.automation import util as factory
@@ -299,6 +300,8 @@ class NativeAutomationTransition:
         _need(asyncio.current_task() is self.task)
         self.check_native()
         _need(self._entities() == self.original)
+        _need(all(not entity.action_script.is_running and not entity.action_script.runs
+                  for key, entity in self.original if key in self.targets))
         # No stop/cancel of running or queued actions is admitted. Native disable
         # with stop_actions=False detaches triggers without a synthetic state write.
         for key, entity in self.original:
@@ -331,7 +334,9 @@ class NativeAutomationTransition:
                    if current[item.config_block['id']].raw_config != item.raw_config]
         _need(all(item.config_block['id'] in self.targets for item in changed))
         for item in changed:
-            await current[item.config_block['id']].async_remove()
+            entity = current[item.config_block['id']]
+            _need(not entity.action_script.is_running and not entity.action_script.runs)
+            await entity.async_remove()
             self.check_native()
         staged = [replace(item, config_block={**item.config_block, 'initial_state': False})
                   for item in changed]

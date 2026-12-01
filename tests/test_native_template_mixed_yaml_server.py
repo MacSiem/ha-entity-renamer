@@ -265,6 +265,109 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_staging_preserves_disabled_with_yaml_initial_true(self):
         await self._native_staging_case(False)
 
+    async def test_core111_targeted_idle_transition_real_sources(self):
+        from homeassistant.const import __version__
+        from homeassistant.core import Context
+        if __version__ != '2026.11.1':
+            self.skipTest('exact Core 2026.11.1 capability')
+        await self.data()
+        hass, root = self.f.hass, self.f.root
+        path = root / 'mixed_automations.yaml'
+        path.write_text('''- id: selected
+  alias: Selected idle
+  initial_state: true
+  triggers:
+  - trigger: state
+    entity_id: [sensor.idle_a, sensor.idle_b]
+  actions:
+  - delay: "{{ 60 if long | default(false) else 0 }}"
+  - event: idle_selected_fired
+- id: selected_off
+  alias: Selected off
+  initial_state: false
+  triggers:
+  - trigger: state
+    entity_id: sensor.idle_a
+  actions:
+  - event: idle_off_fired
+- id: unrelated
+  alias: Unrelated
+  initial_state: true
+  triggers:
+  - trigger: state
+    entity_id: sensor.idle_a
+  actions:
+  - event: idle_unrelated_fired
+''')
+        await hass.services.async_call('automation', 'reload', {}, blocking=True, context=Context())
+        await hass.async_block_till_done()
+        rows = {e.unique_id: e for e in hass.data['automation'].entities}
+        selected, off, foreign = rows['selected'], rows['selected_off'], rows['unrelated']
+        self.assertEqual([hass.states.get(e.entity_id).state for e in (selected, off, foreign)],
+                         ['on', 'off', 'on'])
+        listener = foreign._async_detach_triggers
+        events = {key: [] for key in ('selected', 'off', 'unrelated')}
+        for key in events:
+            self.addCleanup(hass.bus.async_listen('idle_' + key + '_fired',
+                lambda event, key=key: events[key].append(True)))
+        native = self.module('native_automation_transition')
+        refused = self.module('transaction').Refused
+        targets = ('selected', 'selected_off')
+        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+            with self.assertRaises(refused):
+                native.NativeAutomationTransition(hass, targets=targets)
+        transition = native.NativeAutomationTransition(hass, targets=targets)
+        await hass.services.async_call('automation', 'trigger',
+            {'entity_id': selected.entity_id, 'variables': {'long': True}}, blocking=False)
+        for _ in range(1000):
+            if selected.action_script.is_running:
+                break
+            await asyncio.sleep(.001)
+        self.assertTrue(selected.action_script.is_running)
+        with self.assertRaises(refused):
+            native.NativeAutomationTransition(hass, targets=targets)
+        with self.assertRaises(refused):
+            await transition.quiesce()
+        self.assertTrue(selected._is_enabled)
+        self.assertIsNotNone(selected._async_detach_triggers)
+        await selected.action_script.async_stop()
+        await transition.quiesce()
+        self.assertEqual([hass.states.get(e.entity_id).state for e in (selected, off, foreign)],
+                         ['on', 'off', 'on'])
+        for source in ('sensor.idle_a', 'sensor.idle_b'):
+            hass.states.async_set(source, 'changed')
+            await hass.async_block_till_done()
+        self.assertEqual(events, {'selected': [], 'off': [], 'unrelated': [True]})
+        await hass.services.async_call('automation', 'trigger',
+            {'entity_id': selected.entity_id, 'variables': {'long': True}}, blocking=False)
+        for _ in range(1000):
+            if selected.action_script.is_running:
+                break
+            await asyncio.sleep(.001)
+        self.assertTrue(selected.action_script.is_running)
+        with self.assertRaises(refused):
+            await transition.stage()
+        self.assertIs({e.unique_id: e for e in hass.data['automation'].entities}['selected'], selected)
+        await selected.action_script.async_stop()
+        path.write_text(path.read_text().replace('event: idle_selected_fired',
+                                                'event: idle_selected_fired\n    event_data: {revision: 2}'))
+        await transition.stage()
+        await hass.async_block_till_done()
+        current = {e.unique_id: e for e in hass.data['automation'].entities}
+        self.assertIsNot(current['selected'], selected)
+        self.assertIs(current['selected_off'], off)
+        self.assertIs(current['unrelated'], foreign)
+        self.assertIs(foreign._async_detach_triggers, listener)
+        self.assertEqual(events, {'selected': [], 'off': [], 'unrelated': [True]})
+        await transition.restore()
+        await hass.async_block_till_done()
+        self.assertEqual([hass.states.get(current[k].entity_id).state
+                          for k in ('selected', 'selected_off', 'unrelated')], ['on', 'off', 'on'])
+        hass.states.async_set('sensor.idle_a', 'after')
+        await hass.async_block_till_done()
+        self.assertEqual(events, {'selected': [True], 'off': [], 'unrelated': [True, True]})
+        self.assertIs(foreign._async_detach_triggers, listener)
+
     async def test_template_values_have_no_synthetic_transition_during_rename(self):
         runtime, mapping, _, _, _ = await self.data()
         hass = self.f.hass
