@@ -10,7 +10,9 @@ references visible through Home Assistant's APIs.
 > 4.6.1. The candidate packages its backend and full card as one integration.
 > The root JavaScript remains a compatibility card for existing Dashboard
 > installations; it does not install or activate the integration. Installation
-> and migration instructions describe a candidate, not a release announcement. Existing users will use a confirmed HACS entry switch before installing the integration; no automatic uninstall is performed.
+> and migration instructions describe a candidate, not a release announcement. The
+> confirmed HACS entry switch applies to the separate HACS installation; it does
+> not automatically uninstall the existing card.
 
 [![Version](https://img.shields.io/github/v/release/MacSiem/ha-entity-renamer)](https://github.com/MacSiem/ha-entity-renamer/releases) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -41,7 +43,7 @@ the listed Home Assistant version and dependency configuration.
 
 | Versions | Tested scope and limits |
 |---|---|
-| Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. |
+| Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. A separate mixed test with HomeKit, Utility Meter and Powercalc 1.27.0 preserved earlier and newly recorded history through a reviewed rename and a fresh inverse. |
 | Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history on an instance without Powercalc. Versions and setups with Powercalc require separate verification. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
@@ -98,6 +100,9 @@ the listed Home Assistant version and dependency configuration.
    inspection admits the exact scope and you separately review and confirm it.
    If a dependency needs manual attention, the card explains the reason and the
    next step. The result summary repeats that guidance for refused attempts.
+   For a completed operation involving HomeKit, Utility Meter and Powercalc,
+   reversing the rename uses a new Review and Apply with the old and new names
+   swapped; it is a separate operation. Check its dependencies and result.
    An uncertain state may require recovery from your full backup.
 
 ## Scope and limitations of the candidate
@@ -153,7 +158,17 @@ registry write. Dark mode follows your Home Assistant theme.*
 
 ## Installation of public 4.6.1
 
-The following instructions describe the released frontend. For the unreleased one-package 5.0.0 candidate, including fresh installation and the planned 4.6.1 → 4.6.2 bridge → 5.0.0 migration path, see the [draft migration guide](MIGRATION.md). The 5.0.0 release is not yet published.
+The following instructions describe the released frontend. For the unreleased
+one-package 5.0.0 candidate, including fresh installation and the planned
+4.6.1 → 4.6.2 bridge → 5.0.0 migration path, see the
+[draft migration guide](MIGRATION.md). The 5.0.0 release is not yet published.
+
+**Prepare HACS** in the migration guide applies to the separate HACS 2.0.5
+installation. Home Assistant's built-in Marketplace can automatically take over
+an older HACS installation. On Core 2026.12.0b3, the 4.6.2 bridge was tested
+through an update and rollback. If you use the built-in Marketplace, stay on
+the bridge until the Integration category is publicly available and its
+migration instructions have been verified.
 
 Requires **Home Assistant 2025.6 or newer** for the automatic ID preview.
 

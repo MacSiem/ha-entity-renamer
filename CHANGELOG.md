@@ -5,8 +5,12 @@
 - Prepare an administrator-reviewed, server-owned plan for recognized registry
   and dependency changes. The full card and backend are packaged as one integration; the public
   4.6.1 Dashboard plugin remains the released baseline. The compatibility card
-  offers an administrator-confirmed HACS entry switch before installation,
-  without uninstalling the existing card.
+  offers an administrator-confirmed entry switch for separate HACS 2.0.5
+  installations, without uninstalling the existing card. The built-in
+  Marketplace can automatically take over older HACS installations; on Core
+  2026.12.0b3 the 4.6.2 bridge passed an update and rollback. Stay on the
+  bridge until the Integration category is publicly available and migration
+  instructions are verified.
 - Recommend a full Home Assistant backup before applying, disclose the limits
   of testing and the possibility that a required reload interrupts running
   automations or scripts, and retain Cancel/Escape without a write.
@@ -18,7 +22,10 @@
 - Explain why recognized dependencies require manual attention and repeat the
   next step in the result summary after a refusal.
 - Check earlier and newly recorded data after a reviewed rename and its inverse.
-  See the tested versions and dependency configurations in the README.
+  On Core 2026.11.1, a mixed HomeKit, Utility Meter and Powercalc 1.27.0 test
+  preserved history through a rename and a fresh inverse. After terminal
+  Complete, reverse such a rename with a new Review and Apply using swapped
+  names. See the tested versions and dependency configurations in the README.
 
 
 ## 4.6.1 (2026-10-29)
