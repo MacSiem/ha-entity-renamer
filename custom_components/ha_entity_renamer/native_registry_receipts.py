@@ -753,13 +753,14 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             _fail('foreign_device_scope_invalid')
         config_rows = states[KEYS[2]]['document']['data']['entries']
         copied = ('area_id', 'config_entry_id', 'config_subentry_id', 'connections',
-                  'created_at', 'disabled_by', 'disabled_by_undefined', 'identifiers',
+                  'created_at', 'disabled_by', 'identifiers',
                   'id', 'labels', 'name_by_user')
         for tombstone in tombstones:
             source = old_devices[tombstone['id']]
             config = [row for row in config_rows if row.get('entry_id') == source.get('config_entry_id')]
-            if (len(config) > 1 or set(tombstone) != set(copied) | {'modified_at', 'orphaned_timestamp', 'domain'}
+            if (len(config) > 1 or set(tombstone) != set(copied) | {'disabled_by_undefined', 'modified_at', 'orphaned_timestamp', 'domain'}
                     or any(_json(tombstone.get(key)) != _json(source.get(key)) for key in copied)
+                    or tombstone['disabled_by_undefined'] is not False
                     or tombstone['orphaned_timestamp'] is not None
                     or tombstone['domain'] != (config[0].get('domain') if config else None)
                     or type(tombstone['modified_at']) is not str or not tombstone['modified_at']):
