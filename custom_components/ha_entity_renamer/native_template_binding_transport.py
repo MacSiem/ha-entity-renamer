@@ -171,14 +171,20 @@ def _callback(native, value, entity, slot=None, *, source_codes):
 
 
 class _Runtime:
-    def __init__(self, hass):
+    def __init__(self, hass, *, state_program=None):
         from homeassistant.helpers import event, ratelimit, script_variables, template
         from homeassistant.components.template import template_entity as te
         from homeassistant.core import HassJob, HomeAssistant
-        self.native = native = _Native(hass)
+        self.native = native = _Native(hass, state_program=state_program)
         pin = '2026.11.0' if native.version == '2026.11.1' else native.version
-        _need(pin in _EXTRA_PINS, 'template_binding_core_unqualified')
-        native.pins.update(_EXTRA_PINS[pin])
+        if native.version == '2026.12.0b3':
+            native.pins.update({'helpers/ratelimit.py': '9a1a1dbbc416b0b2156e1dc021e205f0e8f3bfcb46e87e33d4543fb4ccf3a005',
+                'helpers/script_variables.py': 'c70c73cdd5979f05fd16997762c4cddb9a0dd1bfb4b7f23d7a11c4ec325bf9ea',
+                'helpers/template/states.py': 'f1d7b262e122ff761bc29673db71e04364241c801e3968f2cbd9d2c758fae40e',
+                'helpers/template/__init__.py': '66965c171b103f661df6168be5c186d0b29b8f4165f7cb7385fd91bb73d3727e'})
+        else:
+            _need(pin in _EXTRA_PINS, 'template_binding_core_unqualified')
+            native.pins.update(_EXTRA_PINS[pin])
         self.refs = [(event, 'async_track_template_result'),
             (template.RenderInfo, '__init__'),
             (template.RenderInfo, '_freeze'), (template.RenderInfo, '_freeze_sets'),
@@ -483,7 +489,7 @@ class NativeTemplateBindingTransport:
     @classmethod
     def capture(cls, hass, entities, *, source_pairs, caller_context,
                 configured_variable_pairs=(), rendered_variable_pairs=(), rename_witness=None,
-                own_identity=None, action_pairs=()):
+                own_identity=None, action_pairs=(), state_program=None):
         _need(type(caller_context) is _BindingCallerContext,
               'template_binding_internal_caller_required')
         entities, source_pairs, action_pairs = tuple(entities), tuple(source_pairs), tuple(action_pairs)
@@ -507,7 +513,7 @@ class NativeTemplateBindingTransport:
         caller_context.check('capture', source_pairs, entities)
         obj = cls()
         obj.hass, obj.entities, obj.sources = hass, entities, source_pairs
-        obj.context, obj.runtime = caller_context, _Runtime(hass)
+        obj.context, obj.runtime = caller_context, _Runtime(hass, state_program=state_program)
         obj.phase, obj.rows = 'captured', []
         obj.rename_witness = rename_witness
         from .native_template_switch_actions import SwitchActionTransfer

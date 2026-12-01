@@ -853,7 +853,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             else:
                 steps.append(Step(ref, adapter, item.identity, item.before_revision, item.after_revision, ref))
         from .native_template_state_binding import _StateRuntime, StateBindingPrefix, sample_state_bindings
-        native = _StateRuntime(self.hass)
+        native = _StateRuntime(self.hass, state_program=self.program)
         await _drained(self.hass.async_add_executor_job, native.sources)
         self._scope()
         prefix = StateBindingPrefix(self.program.sha256, self.operation_id,
