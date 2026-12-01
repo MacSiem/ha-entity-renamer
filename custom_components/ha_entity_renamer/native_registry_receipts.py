@@ -803,7 +803,8 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                     or tombstone['domain'] != (config[0].get('domain') if config else None)
                     or type(tombstone['modified_at']) is not str or not tombstone['modified_at']):
                 _fail('foreign_device_scope_invalid')
-        protected = {change.identity for change in self.changes if change.kind == 'device'}
+        protected = {change.identity for change in self.changes
+                     if type(change) is PreparedRegistryChange and change.kind == 'device'}
         entity_data = states[KEYS[0]]['document']['data']
         for collection in ('entities', 'deleted_entities'):
             for row in entity_data[collection]:
