@@ -32,9 +32,25 @@ def registry_field_diff(actual, expected):
 
 
 class ControlledMultiEntryTests(ControlledActualGraphTests):
+    async def _before_loader(self, hass, root):
+        await super()._before_loader(hass, root)
+        if self._testMethodName == 'test_p3_native_public_consumer_oracles':
+            from homeassistant.helpers.storage import Store
+            metadata = {'id': 'p4_multi', 'url_path': 'p4-multi', 'mode': 'storage',
+                        'require_admin': True, 'show_in_sidebar': True,
+                        'title': 'Synthetic multi queue', 'icon': 'mdi:home'}
+            await Store(hass, 1, 'lovelace_dashboards').async_save({'items': [metadata]})
+            stored = json.loads((root / '.storage/lovelace_dashboards').read_bytes())
+            self.assertEqual(stored['data']['items'], [metadata])
+
     async def test_two_entries_real_ui_one_review_forward_fresh_inverse(self):
         self.use_public_transport = True
         self.use_browser_transport = True
+        await self.test_two_entries_one_review_forward_fresh_inverse()
+
+    async def test_p3_native_public_consumer_oracles(self):
+        self.use_public_transport = True
+        self.use_p3_native = True
         await self.test_two_entries_one_review_forward_fresh_inverse()
 
     async def test_two_entries_public_websocket_one_review_forward_fresh_inverse(self):
@@ -68,6 +84,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             for suffix in ('', '_energy'):
                 uid = f'fixture-meter-{i}{suffix}'
                 mapping[names[uid]] = f'sensor.renamed_fixture_{i}{suffix}'
+        homekit_references = tuple(mapping)
+        self.assertEqual(len(homekit_references), 8)
         expected_entries = {entry_id: {**before, 'entity_id': mapping[before['entity_id']],
                             '_power_entity': mapping[before['_power_entity']],
                             '_energy_entity': mapping[before['_energy_entity']]}
@@ -235,6 +253,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             native_dummy_mdns(hass)
             public = getattr(self, 'use_public_transport', False)
             browser_ui = getattr(self, 'use_browser_transport', False)
+            external = browser_ui or getattr(self, 'use_p3_native', False)
             if public:
                 from aiohttp import ClientSession
                 from datetime import timedelta
@@ -284,7 +303,15 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 self.assertIs(ordinary_entity.device_entry, self.f.device.async_get(ordinary_device.id))
                 ordinary_name_before = ordinary.name
                 device_name_before = ordinary_device.name_by_user
-                if browser_ui:
+                # The P3 fixture seeded native metadata before the loader.
+                # Other non-browser cases retain their pre-existing fixture.
+                if not browser_ui and not getattr(self, 'use_p3_native', False):
+                    from homeassistant.helpers.storage import Store
+                    dashboard_metadata = {'id': 'p4_multi', 'url_path': 'p4-multi', 'mode': 'storage',
+                                          'require_admin': True, 'show_in_sidebar': True,
+                                          'title': 'Synthetic multi queue', 'icon': 'mdi:home'}
+                    await Store(hass, 1, 'lovelace_dashboards').async_save({'items': [dashboard_metadata]})
+                if external:
                     import probatio
                     from homeassistant.components.energy.data import async_get_manager, ENERGY_SOURCE_SCHEMA
                     energy = await async_get_manager(hass)
@@ -348,10 +375,11 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         if domain == 'automation' and hasattr(self, 'boot_automation'):
                             continue  # Registered before the one actual startup.
                         stream.write('\n' + domain + ': !include ' + path.name + '\n')
-                    if browser_ui:
+                    if external:
                         stream.write('\nhomekit:\n  name: P4 Synthetic Bridge\n  port: 21198\n'
                             '  ip_address: 192.0.2.1\n  advertise_ip: 192.0.2.1\n'
-                            '  filter:\n    include_entities:\n      - ' + sources[0] + '\n'
+                            '  filter:\n    include_entities:\n' +
+                            ''.join('      - ' + entity_id + '\n' for entity_id in homekit_references) +
                             'utility_meter:\n  p4_meter_a:\n    source: ' + cost_ids[0] +
                             '\n    cycle: weekly\n  p4_meter_b:\n    source: ' + cost_ids[1] +
                             '\n    cycle: weekly\n')
@@ -361,7 +389,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         await hass.services.async_call(domain, 'reload', {}, blocking=True)
                     else:
                         self.assertTrue(await async_setup_component(hass, domain, config), domain)
-                if browser_ui:
+                if external:
                     for domain in ('utility_meter', 'homekit'):
                         if domain == 'utility_meter' and domain in hass.config.components:
                             from homeassistant.components.utility_meter import async_setup, CONFIG_SCHEMA, DATA_UTILITY
@@ -382,7 +410,27 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                                    if getattr(value, 'entity_id', None) == entity_id]
                         self.assertEqual(len(matches), 1)
                         return matches[0]
-                    original_aid = aid(sources[0])
+                    # Core HomeKit supports these lights, but its sensor resolver
+                    # does not expose power or energy sensors as accessories.
+                    original_aids = {source: aid(source) for source in sources}
+                    async def verify_homekit(moves):
+                        expected = [moves.get(old, old) for old in homekit_references]
+                        loaded = await async_hass_config_yaml(hass)
+                        self.assertEqual(loaded['homekit']['filter']['include_entities'], expected)
+                        await self._flush_documents()
+                        stored = json.loads((self.f.root / '.storage/core.config_entries').read_bytes())
+                        row, = [item for item in stored['data']['entries']
+                                if item['entry_id'] == bridge_entry.entry_id]
+                        self.assertEqual(row['options']['filter']['include_entities'], expected)
+                        native_filter = bridge_entry.runtime_data.homekit._filter.get_filter()
+                        for old, current in zip(homekit_references, expected):
+                            self.assertTrue(native_filter(current), old)
+                            if old != current:
+                                self.assertFalse(native_filter(old), old)
+                        self.assertEqual(_bridge_identity(bridge_entry), bridge_identity)
+                        for old in sources:
+                            self.assertEqual(aid(moves.get(old, old)), original_aids[old])
+                    await verify_homekit({})
                     def utility_meters():
                         rows = {entity._parent_meter: entity for platform in async_get_platforms(hass, 'utility_meter')
                                 for entity in platform.entities.values()
@@ -393,7 +441,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 if hasattr(self, 'boot_automation'):
                     self.assertEqual(len(self.boot_actions), 1, 'automation reload must not synthesize a boot')
                 yaml_before = {domain: path.read_bytes() for domain, path in files.items()}
-                if not browser_ui:
+                if not external:
                     from homeassistant.components.energy.data import async_get_manager
                     energy = await async_get_manager(hass)
                     preferences = energy.default_preferences()
@@ -404,13 +452,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 energy_before = json.loads((self.f.root / '.storage/energy').read_bytes())['data']
                 from copy import deepcopy
                 from homeassistant.components.lovelace.const import LOVELACE_DATA
-                from homeassistant.helpers.storage import Store
-                dashboard_metadata = {'id': 'p4_multi', 'url_path': 'p4-multi', 'mode': 'storage',
-                                      'require_admin': True, 'show_in_sidebar': True,
-                                      'title': 'Synthetic multi queue', 'icon': 'mdi:home'}
-                if not browser_ui:
-                    self.assertNotIn('lovelace', hass.config.components)
-                    await Store(hass, 1, 'lovelace_dashboards').async_save({'items': [dashboard_metadata]})
+                if not browser_ui and 'lovelace' not in hass.config.components:
                     self.assertTrue(await async_setup_component(hass, 'lovelace', await async_hass_config_yaml(hass)))
                 dashboard = hass.data[LOVELACE_DATA].dashboards['p4-multi']
                 dashboard_before = {'views': [{'title': 'Synthetic', 'cards': [
@@ -494,7 +536,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                     def ui_continue(label):
                         (directory / (label + '.go')).write_text('go')
             await pulse()
-            if browser_ui:
+            if external:
                 # Exercise real subscriptions before taking the Utility baseline.
                 await pulse()
                 for _ in range(200):
@@ -521,7 +563,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 metadata = await history.snapshot({entity_id: entity_id for entity_id in series})
                 self.assertTrue(series <= set(metadata['statistics']), metadata['statistics'])
             await baseline()
-            if browser_ui:
+            if external:
                 def capture_costs(moves):
                     meters = {name: (meter.entity_id, meter.native_value, meter._next_reset)
                               for name, meter in utility_meters().items()}
@@ -536,6 +578,30 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         values[cost_id] = (value, state.attributes.get('unit_of_measurement'))
                     return meters, values
                 meter_before, cost_before = capture_costs({})
+                forward_samples = None
+                async def verify_utility_pulse(moves):
+                    nonlocal forward_samples
+                    before, _ = capture_costs(moves)
+                    await history.async_synchronize()
+                    old_rows = await get_instance(hass).async_add_executor_job(history_rows)
+                    for _ in range(5):
+                        await pulse()
+                        await asyncio.sleep(1)
+                        after, _ = capture_costs(moves)
+                        if all(Decimal(str(after[name][1])) > Decimal(str(before[name][1]))
+                               for name in before):
+                            break
+                    for name in before:
+                        self.assertGreater(Decimal(str(after[name][1])), Decimal(str(before[name][1])), name)
+                    await verify_history()
+                    current_rows = await get_instance(hass).async_add_executor_job(history_rows)
+                    self.assertTrue(set(current_rows['states']) - set(old_rows['states']))
+                    if forward_samples is None:
+                        forward_samples = current_rows
+                    else:
+                        for table, rows in forward_samples.items():
+                            self.assertTrue(all(current_rows[table].get(key) == row
+                                                for key, row in rows.items()), table)
                 evidence['utility_baseline'] = {name: str(row[1]) for name, row in meter_before.items()}
                 evidence['cost_baseline'] = {name: str(row[0]) for name, row in cost_before.items()}
                 save()
@@ -563,7 +629,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         row['suggested_object_id'] = mapping[old_entity_id].removeprefix('sensor.')
                     if row['id'] == ordinary.id:
                         row['name'] = 'Synthetic ordinary name'
-                    if browser_ui and row['id'] in cost_uuids.values():
+                    if external and row['id'] in cost_uuids.values():
                         index = next(i for i, cost_id in enumerate(cost_ids) if cost_uuids[cost_id] == row['id'])
                         row['suggested_object_id'] = mapping[energy_ids[index]].split('.', 1)[1] + '_cost'
                 expected_devices = deepcopy(original_devices)
@@ -631,7 +697,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             # The public non-UI scenario checks the retained composition here.
             # The UI scenario must keep its reviewed browser connection live;
             # public Apply independently rebinds the same plan under its lock.
-            if not browser_ui:
+            if not external:
                 async with runtime.operation_lock:
                     bound = await NativeTemplateStateServer.bind_prepared(hass, op, runtime.reviews[op].plan,
                                                                            guard=guard, refresh=refresh)
@@ -665,7 +731,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 disk_energy = json.loads((self.f.root / '.storage/energy').read_bytes())['data']
                 self.assertEqual([row['stat_consumption'] for row in disk_energy['device_consumption']],
                                  [mapping[name] for name in energy_ids])
-                if browser_ui:
+                if external:
                     expected_energy = deepcopy(energy_before)
                     for row in expected_energy['energy_sources']:
                         row['stat_energy_from'] = mapping[row['stat_energy_from']]
@@ -682,7 +748,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 self.assertEqual(actual_entities, expected_entities)
                 self.assertEqual(registry_rows('device'), expected_devices)
                 await verify_history()
-                if browser_ui:
+                if external:
                     for index, name in enumerate(('p4_meter_a', 'p4_meter_b')):
                         meter = utility_meters()[name]
                         self.assertEqual((meter.entity_id, meter.native_value, meter._next_reset), meter_before[name])
@@ -695,8 +761,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         self.assertIsNotNone(state)
                         self.assertEqual((Decimal(state.state), state.attributes.get('unit_of_measurement')),
                                          cost_before[cost_ids[index]])
-                    self.assertEqual((_bridge_identity(bridge_entry), aid(mapping[sources[0]])),
-                                     (bridge_identity, original_aid))
+                    await verify_homekit(mapping)
                 if hasattr(self, 'boot_automation'):
                     self.assertEqual(len(self.boot_actions), 1, 'forward reload must not synthesize a boot')
             verify_seam(0, mapping)
@@ -711,8 +776,10 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await pulse()
             self.assertTrue(all(Decimal(counter_values(inventory())[uid][0]) > Decimal(initial[uid][0])
                                 for uid in ('fixture-group-a_energy', 'fixture-group-b_energy')))
+            if external:
+                await verify_utility_pulse(mapping)
             await baseline()
-            if browser_ui:
+            if external:
                 meter_before, cost_before = capture_costs(mapping)
             if public:
                 if browser_ui:
@@ -763,7 +830,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 self.assertEqual(actual_entities, original_entities)
                 self.assertEqual(registry_rows('device'), original_devices)
                 await verify_history()
-                if browser_ui:
+                if external:
                     for index, name in enumerate(('p4_meter_a', 'p4_meter_b')):
                         meter = utility_meters()[name]
                         self.assertEqual((meter.entity_id, meter.native_value, meter._next_reset), meter_before[name])
@@ -775,8 +842,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         self.assertIsNotNone(state)
                         self.assertEqual((Decimal(state.state), state.attributes.get('unit_of_measurement')),
                                          cost_before[cost_ids[index]])
-                    self.assertEqual((_bridge_identity(bridge_entry), aid(sources[0])),
-                                     (bridge_identity, original_aid))
+                    await verify_homekit({})
                     self.assertEqual((self.f.root / 'configuration.yaml').read_bytes(), external_config_before)
                 if hasattr(self, 'boot_automation'):
                     self.assertEqual(len(self.boot_actions), 1, 'inverse reload must not synthesize a boot')
@@ -789,7 +855,9 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await pulse()
             self.assertTrue(all(Decimal(counter_values(inventory())[uid][0]) > Decimal(initial[uid][0])
                                 for uid in ('fixture-group-a_energy', 'fixture-group-b_energy')))
-            native_dummy_mdns(hass, homekit_entry=bridge_entry if browser_ui else None)
+            if external:
+                await verify_utility_pulse({})
+            native_dummy_mdns(hass, homekit_entry=bridge_entry if external else None)
         finally:
             # Preserve coroutine locations before fixture teardown when UI
             # reports an unresolved Energy effect; do not capture arguments.
