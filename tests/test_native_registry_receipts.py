@@ -80,6 +80,10 @@ async def fixture(padding=0, deleted_count=0, version='2026.10.2'):
     data[2]['entries'][0]['padding'] = 'x' * padding
     if version == '2026.11.1' and not padding:
         del data[1]['devices'][1]['padding']
+        data[1]['devices'][1].update(area_id=None, config_entry_id='entry',
+            config_subentry_id=None, connections=[], created_at='created', disabled_by=None,
+            disabled_by_undefined=False, identifiers=[], labels=[])
+        data[2]['entries'][0]['domain'] = 'input_boolean'
     schemas = [(1, 24 if version == '2026.11.1' else 23), (3, 4), (1, 5)]
     observations = tuple(receipts.RegistryRawObservation(key, raw({
         'key': key, 'version': schemas[i][0], 'minor_version': schemas[i][1],
@@ -593,7 +597,13 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                 if kind == 'add':
                     devices.append({'id': 'new-foreign-device', 'name_by_user': 'New'})
                 elif kind == 'remove':
-                    devices.pop(1)
+                    removed = devices.pop(1)
+                    keys = ('area_id', 'config_entry_id', 'config_subentry_id', 'connections',
+                            'created_at', 'disabled_by', 'disabled_by_undefined', 'identifiers',
+                            'id', 'labels', 'name_by_user')
+                    document['data']['deleted_devices'].append(dict(
+                        {key: removed[key] for key in keys}, modified_at='removed',
+                        orphaned_timestamp=None, domain='input_boolean'))
                 elif kind == 'selected':
                     devices[0]['name_by_user'] = 'Changed'
                 elif kind == 'unknown':

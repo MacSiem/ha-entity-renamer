@@ -735,12 +735,35 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 or identity[1] == 0 or not stat.S_ISREG(identity[2])
                 or identity[0] != old['identity'][0] or identity[2] != old['identity'][2]):
             _fail('file_identity_invalid')
-        # Never adopt deleted/child registry rows. Every device with an entity
-        # reference is protected, including retained deleted entity records.
+        # Child rows never change in this scope. Device removal in Core 11.1
+        # appends a tombstone; preserve every existing tombstone and verify the
+        # exact native projection of each newly removed device below.
         before_data, after_data = old['document']['data'], document['data']
-        if any(_json(before_data[key]) != _json(after_data[key])
-               for key in ('child_devices', 'deleted_devices')):
+        if _json(before_data['child_devices']) != _json(after_data['child_devices']):
             _fail('foreign_device_scope_invalid')
+        old_deleted, new_deleted = before_data['deleted_devices'], after_data['deleted_devices']
+        if _json(new_deleted[:len(old_deleted)]) != _json(old_deleted):
+            _fail('foreign_device_scope_invalid')
+        old_devices = {row.get('id'): row for row in before_data['devices']}
+        new_ids = {row.get('id') for row in after_data['devices']}
+        removed = old_devices.keys() - new_ids
+        tombstones = new_deleted[len(old_deleted):]
+        if (len(tombstones) != len(removed)
+                or {row.get('id') for row in tombstones} != removed):
+            _fail('foreign_device_scope_invalid')
+        config_rows = states[KEYS[2]]['document']['data']['entries']
+        copied = ('area_id', 'config_entry_id', 'config_subentry_id', 'connections',
+                  'created_at', 'disabled_by', 'disabled_by_undefined', 'identifiers',
+                  'id', 'labels', 'name_by_user')
+        for tombstone in tombstones:
+            source = old_devices[tombstone['id']]
+            config = [row for row in config_rows if row.get('entry_id') == source.get('config_entry_id')]
+            if (len(config) > 1 or set(tombstone) != set(copied) | {'modified_at', 'orphaned_timestamp', 'domain'}
+                    or any(_json(tombstone.get(key)) != _json(source.get(key)) for key in copied)
+                    or tombstone['orphaned_timestamp'] is not None
+                    or tombstone['domain'] != (config[0].get('domain') if config else None)
+                    or type(tombstone['modified_at']) is not str or not tombstone['modified_at']):
+                _fail('foreign_device_scope_invalid')
         protected = {change.identity for change in self.changes if change.kind == 'device'}
         entity_data = states[KEYS[0]]['document']['data']
         for collection in ('entities', 'deleted_entities'):
