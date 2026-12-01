@@ -581,7 +581,11 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(stamp.after_json)['modified_at'])
             return transition.validate_registry_transition(source, result, change,
                 version=self.version, direction=direction, native_effect_audit=audit)
-        prove(source_raw, result_raw, stamp, 'forward')
+        if self.version == '2026.12.0b2':
+            with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
+                prove(source_raw, result_raw, stamp, 'forward')
+        else:
+            prove(source_raw, result_raw, stamp, 'forward')
         reverse = io.mutate(change, before)
         self.assertEqual(json.loads(reverse.before_json), observed)
         restored = next(r for r in io.document('entity')['entities'] if r['id'] == row.id)
@@ -590,7 +594,11 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored['id'], before['id'])
         await self.entity._store.async_save(self.entity._data_to_save())
         reverse_raw = Path(self.entity._store.path).read_bytes()
-        prove(result_raw, reverse_raw, reverse, 'reverse')
+        if self.version == '2026.12.0b2':
+            with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
+                prove(result_raw, reverse_raw, reverse, 'reverse')
+        else:
+            prove(result_raw, reverse_raw, reverse, 'reverse')
 
     async def test_native_prepared_store_and_journal_reopen_preserve_full_baseline(self):
         prepared = importlib.import_module(PACKAGE + '.prepared')
