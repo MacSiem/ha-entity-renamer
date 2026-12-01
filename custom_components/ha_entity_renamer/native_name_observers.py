@@ -7,6 +7,8 @@ No synthetic states, forced state writes, or cached friendly-name calculation.
 from __future__ import annotations
 
 import json
+import hashlib
+from pathlib import Path
 
 from .helper_observers import require, registry_identity
 from .helper_native import read_entry
@@ -47,11 +49,46 @@ def _selected_rows(io, kind, identities):
 class NativeNameObserver:
     def __init__(self, io):
         self.io, self.hass = io, io.hass
+        self._b2_proof = None
+
+    def _check_b2(self):
+        import homeassistant
+        from homeassistant.config_entries import ConfigEntries
+        from homeassistant.helpers import device_registry as dr, entity_registry as er, entity_platform as ep
+        from homeassistant.helpers.entity import Entity
+        from .native_unload_code_proof import prove_methods, unchanged
+        pins = {
+            'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
+            'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
+            'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
+            'helpers/device_registry.py': '526e6c3be4b82ba7ee229df51ebe3ea7d521f70cafdbf9a4ed00cfaf42ed3c75',
+            'helpers/event.py': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
+            'config_entries.py': '7b8886fb2d1f6b18040f24a249cb24a7a97a73d1962055b8f07501d7011e412e',
+        }
+        root = Path(homeassistant.__file__).resolve().parent
+        refs = [(er, 'async_entries_for_device'), (er, 'async_get_legacy_friendly_name'),
+                (er, '_async_strip_prefix_from_entity_name'), (ep, 'async_get_platforms'),
+                (dr.DeviceRegistry, 'async_get_device'), (ConfigEntries, 'async_get_entry'),
+                (Entity, '_async_device_registry_updated')]
+        try:
+            if any(hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
+                   for path, digest in pins.items()):
+                raise ValueError('source_changed')
+            self.io._check_b2_proof()
+            if self._b2_proof is None:
+                methods, codes = prove_methods(root, pins, refs)
+                self._b2_proof = (refs, methods, codes)
+            else:
+                unchanged(*self._b2_proof)
+        except (ValueError, AttributeError, OSError, TypeError):
+            require(False, 'name_native_source_unverified')
 
     def _version(self):
         from homeassistant.const import __version__
-        require(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'),
+        require(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'),
                 'name_ha_version_unsupported')
+        if __version__ == '2026.12.0b2':
+            self._check_b2()
         return __version__
 
     def _rows(self, change):
@@ -246,7 +283,7 @@ class NativeNameObserver:
             if (not active and state is not None and entry is not None
                     and entry['state'] == 'loaded' and self._loaded_restored(change)):
                 self._canonical_restored(row, state)
-            if version in ('2026.11.0', '2026.11.1'):
+            if version in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
                 # Core 11 clears compat_name on an entity-name update and may
                 # rewrite related entity fields in the device-name listener.
                 # Until those side effects have their own receipts and inverse,
@@ -254,7 +291,7 @@ class NativeNameObserver:
                 from homeassistant.helpers.entity_registry import _async_strip_prefix_from_entity_name
                 require(_core11_name_rewrite_unchanged(row, change, _async_strip_prefix_from_entity_name),
                         'name_native_entity_side_effect_unsupported')
-            if change.kind == 'device' and active and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+            if change.kind == 'device' and active and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
                 self._device_subscription(entity, row)
             native = native_rows[row.id]
             baseline[row.id] = {'row': native, 'identity': list(registry_identity(row)),
@@ -323,11 +360,11 @@ class NativeNameObserver:
                         'name_inactive_state_or_attributes_changed')
                 if state is not None:
                     friendly = (er.async_get_legacy_friendly_name(self.hass, row)
-                                if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else row.name or row.original_name)
+                                if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') else row.name or row.original_name)
                     require(state.attributes.get('friendly_name') == (friendly if friendly else None),
                             'name_inactive_friendly_name_stale')
                 continue
-            if change.kind == 'device' and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+            if change.kind == 'device' and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
                 self._device_subscription(entity, row)
             if row.device_id and entity.has_entity_name:
                 require(entity.device_entry is dr.async_get(self.hass).async_get(row.device_id),
@@ -335,7 +372,7 @@ class NativeNameObserver:
             original = entity.name
             if original is UNDEFINED:
                 original = None
-            if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+            if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
                 friendly = er.async_get_legacy_friendly_name(self.hass, row, original_name=original)
                 expected_friendly = friendly if friendly else None
             else:
