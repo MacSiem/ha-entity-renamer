@@ -25,6 +25,102 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                                     'native_registry_transition', 'native_input_observation',
                                     'prepared', 'journal', 'transaction')}
 
+    async def _foreign_device_before_intent(self, kind):
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('Core 11.1 only')
+        f, m = self.f, self.modules
+        rr, nr, observation, prep, tx = (m[name] for name in (
+            'native_registry_receipts', 'native_registry', 'native_input_observation',
+            'prepared', 'transaction'))
+        foreign = None
+        if kind != 'add':
+            foreign = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+                identifiers={('input_boolean', 'unrelated-fixture')}, name='Unrelated')
+            await f.device._store.async_save(f.device._data_to_save())
+            await f.hass.async_block_till_done()
+        f.receipt = fixtures.receipt_for(f.root, f.version)
+        captured = await f.capture()
+        preparations = prep.native_prepared_store(f.hass)
+        await preparations.initialize()
+        native_ref = await preparations.create_native_inputs('foreign-inputs', captured)
+        io = nr.NativeRegistryIO(f.hass)
+        bridge = nr.NativeRegistryBridge(io, None)
+        change = await bridge.prepare('entity', f.row.id, {'name': 'Changed'}, f.guard)
+        digest = await preparations.create('foreign-change', prep.encode_change(change))
+        step = tx.Step('foreign-step', 'registry', change.identity, change.before_revision,
+                       change.after_revision, 'foreign-change')
+        plan = tx.Plan('foreign-plan', ('registry',), ('registry',), (step,),
+                       'scoped-native-registry-only', ('registry',), native_ref)
+        store = rr.native_registry_receipt_store(f.hass, preparations)
+        await store.initialize()
+        operation = 'foreign-device-' + kind
+        chain = await rr.RegistryReceiptChain.start(store, operation, plan, f.receipt,
+                                                    {'foreign-change': digest})
+        if kind == 'add':
+            foreign = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+                identifiers={('input_boolean', 'unrelated-fixture')}, name='Unrelated')
+        elif kind == 'update':
+            f.device.async_update_device(foreign.id, name='Changed independently')
+        else:
+            f.device.async_remove_device(foreign.id)
+        await f.device._store.async_save(f.device._data_to_save())
+        await f.hass.async_block_till_done()
+        self.assertTrue(await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard))
+        foreign_document = io.document('device')
+        async def observe(state):
+            value = await observation.async_observe_native_inputs(f.hass, f.receipt,
+                guard=f.guard, input_state=state)
+            return tuple(rr.RegistryRawObservation(row.key, row.raw, row.identity) for row in value.files)
+        current = await observe(chain.reconstruct_inputs())
+        chain.verify_initial(current)
+        fresh_preparations = prep.native_prepared_store(f.hass)
+        await fresh_preparations.initialize()
+        fresh_store = rr.native_registry_receipt_store(f.hass, fresh_preparations)
+        await fresh_store.initialize()
+        fresh = rr.RegistryReceiptChain.reopen(fresh_store, operation, plan, f.receipt,
+                                              {'foreign-change': digest})
+        fresh.verify_initial(current)
+        self.assertEqual(fresh.accepted_documents()['core.device_registry']['data'], foreign_document)
+        for direction in ('forward', 'rollback'):
+            phase = 'intent' if direction == 'forward' else 'undo_intent'
+            record = tx.Record(operation, plan, 'applying' if direction == 'forward' else 'rolling_back',
+                               (phase,), direction=direction)
+            context = tx.PhaseContext(record, 0)
+            accepted = chain.reconstruct_inputs()
+            before = await observe(accepted)
+            intent = await chain.begin(context, before)
+            target = change.after if direction == 'forward' else change.before
+            stamp = io.mutate(change, target)
+            await io.settle(change)
+            await io.flush(change.kind)
+            after = await observe(accepted)
+            transition = m['native_registry_transition']
+            audit = transition.NativeRegistryEffectAudit(change.kind, change.identity,
+                'forward' if direction == 'forward' else 'reverse',
+                fixtures.digest(before[0].raw), fixtures.digest(after[0].raw),
+                transition.prepared_registry_digest(change),
+                json.loads(stamp.before_json).get('modified_at'),
+                json.loads(stamp.after_json).get('modified_at'))
+            await chain.complete(intent, context, before, after, mutation=stamp, audit=audit)
+            self.assertEqual(io.document('device'), foreign_document)
+        fresh_preparations = prep.native_prepared_store(f.hass)
+        await fresh_preparations.initialize()
+        fresh_store = rr.native_registry_receipt_store(f.hass, fresh_preparations)
+        await fresh_store.initialize()
+        fresh = rr.RegistryReceiptChain.reopen(fresh_store, operation, plan, f.receipt,
+                                              {'foreign-change': digest})
+        self.assertEqual(fresh.accepted_documents()['core.device_registry']['data'], foreign_document)
+
+    async def test_native_foreign_device_add_pre_intent(self):
+        await self._foreign_device_before_intent('add')
+
+    async def test_native_foreign_device_update_pre_intent(self):
+        await self._foreign_device_before_intent('update')
+
+    async def test_native_foreign_device_remove_pre_intent(self):
+        await self._foreign_device_before_intent('remove')
+
     async def test_native_index_rows_match_storage_and_refuse_drift(self):
         f, nr = self.f, self.modules['native_registry']
         io = nr.NativeRegistryIO(f.hass)
