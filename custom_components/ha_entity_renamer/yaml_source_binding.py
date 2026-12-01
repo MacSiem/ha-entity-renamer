@@ -404,6 +404,7 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
     import hashlib
     from .native_discovery_inputs import (DiscoveryNativeInputsError, async_observe_discovery_inputs,
                                           assert_discovery_managers_current)
+    from .native_input_baseline import _KEYS
     from .yaml_validation import _settled_executor, assert_validation_current
     def check():
         if guard() is False:
@@ -415,14 +416,20 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
         return BoundSourceRuntime(evidence.sha256, rows, blockers, tokens)
     if evidence.ledger.findings:
         return result(blockers=('runtime_source_inventory_unverified',))
-    try:
-        observed = await async_observe_discovery_inputs(hass, guard=check)
-        check()
+    def assert_original_native(observed):
+        # Compare the complete native set, not just whichever rows an observer
+        # happened to return. This is still the exact ORIGINAL, never a new
+        # receipt or authority to accept a changed registry.
         _need(observed.version == receipt.version and observed.config_root == receipt.config_root)
+        _need(tuple(row.key for row in observed.files) == _KEYS)
         files = {path: (digest, device, inode) for path, digest, device, inode in receipt.source_files}
         for row in observed.files:
             _need(files.get('.storage/' + row.key) == (
                 hashlib.sha256(row.raw).hexdigest(), *row.identity[:2]))
+    try:
+        observed = await async_observe_discovery_inputs(hass, guard=check)
+        check()
+        assert_original_native(observed)
         await _settled_executor(hass, assert_validation_current, receipt)
         check()
     except PermissionError:
@@ -444,6 +451,7 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
         await _settled_executor(hass, assert_validation_current, receipt)
         check()
         assert_discovery_managers_current(hass, observed, guard=check)
+        assert_original_native(observed)
         last = _runtime_sample(hass, evidence, observed, owned_automation=owned_automation)
         if first != last:
             return result(blockers=('runtime_source_observation_changed',))
