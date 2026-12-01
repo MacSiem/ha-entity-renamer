@@ -750,6 +750,23 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.helpers.entity_platform import async_get_platforms
         runtime, mapping, uuids, dependents, original = await self.data()
         hass, root = self.f.hass, self.f.root
+        foreign = foreign_listener = None
+        foreign_events = []
+        if retained:
+            path = root / 'mixed_automations.yaml'
+            with path.open('a') as stream:
+                stream.write('- id: unrelated_idle\n  alias: Unrelated idle\n  initial_state: true\n'
+                    '  triggers:\n  - trigger: state\n    entity_id: sensor.unrelated_idle_source\n'
+                    '  actions:\n  - event: unrelated_idle_result\n')
+            await hass.services.async_call('automation', 'reload', {}, blocking=True, context=Context())
+            await hass.async_block_till_done()
+            await self._flush_documents()
+            foreign = next(e for e in hass.data['automation'].entities if e.unique_id == 'unrelated_idle')
+            foreign_listener = foreign._async_detach_triggers
+            self.addCleanup(hass.bus.async_listen('unrelated_idle_result', lambda event: foreign_events.append(True)))
+            dependents = tuple(sorted((row.platform, row.unique_id, row.entity_id, row.id)
+                for row in self.f.entity.entities.values() if row.platform in ('automation', 'script')))
+            original['mixed_automations.yaml'] = path.read_bytes()
         events = {'automation': [], 'script': []}
         for domain in events:
             def observed(event, domain=domain):
@@ -826,6 +843,12 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['state'], 'applied')
         self.assertEqual(events['automation'], [], 'ID rename must not fire actions without a real source-value change')
         self.assertEqual(events['script'], [], 'migration must not invoke the user script')
+        if retained:
+            self.assertIs(next(e for e in hass.data['automation'].entities if e.unique_id == 'unrelated_idle'), foreign)
+            self.assertIs(foreign._async_detach_triggers, foreign_listener)
+            hass.states.async_set('sensor.unrelated_idle_source', 'after_forward')
+            await hass.async_block_till_done()
+            self.assertEqual(foreign_events, [True])
         record = await runtime.journal.load(result['operation_id'])
         self.assertEqual(record.phases, ('verified',) * len(record.plan.steps))
         self.assertEqual(tuple(row.adapter for row in record.plan.steps),
@@ -924,6 +947,12 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reverse['state'], 'rolled_back')
         self.assertEqual(events['automation'], [], 'reverse ID rename must not fire actions without a real source-value change')
         self.assertEqual(events['script'], [], 'reverse must not invoke the user script')
+        if retained:
+            self.assertIs(next(e for e in hass.data['automation'].entities if e.unique_id == 'unrelated_idle'), foreign)
+            self.assertIs(foreign._async_detach_triggers, foreign_listener)
+            hass.states.async_set('sensor.unrelated_idle_source', 'after_reverse')
+            await hass.async_block_till_done()
+            self.assertEqual(foreign_events, [True, True])
         self.assertIsNot(runtime.preparations, prior_stores[0])
         self.assertIsNot(runtime.journal, prior_stores[1])
         final = await runtime.journal.load(result['operation_id'])

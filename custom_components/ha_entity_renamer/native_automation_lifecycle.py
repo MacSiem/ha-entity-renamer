@@ -74,12 +74,10 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
     mixed records still get their full original composition and chain checked.
     """
     from .native_template_composition import MixedTemplateComposition
-    from .native_template_state_composition import MixedTemplateStateComposition
+    from .native_template_state_composition import MixedTemplateStateComposition, ControlledReloadComposition
     from .native_registry_receipts import RegistryReceiptChain, native_registry_receipt_store
     candidates = []
     for record in await journal.all():
-        if record.status == 'refused':
-            continue  # Durable proof that native lifecycle was never entered.
         if record.plan.required_scopes != ('registry', 'yaml'):
             continue
         reference = record.plan.native_inputs
@@ -87,21 +85,30 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
         row = preparations.plans.get(reference[0])
         _need(row is not None and row['digest'] == reference[1])
         composition = row['payload'].get('composition')
-        if type(composition) is dict and composition.get('profile') in ('template_dependent_yaml_v1', 'template_mixed_state_binding_v1'):
-            candidates.append(record)
+        if type(composition) is dict and composition.get('profile') in ('template_dependent_yaml_v1', 'template_mixed_state_binding_v1', 'template_controlled_reload_v1'):
+            if record.status != 'refused' or composition.get('profile') == 'template_controlled_reload_v1':
+                candidates.append(record)
     if not candidates:
         return
     store = native_registry_receipt_store(hass, preparations)
     await store.initialize()
     for record in candidates:
         baseline, composition = preparations.resolve_composition(record.plan.native_inputs)
-        _need(type(composition) in (MixedTemplateComposition, MixedTemplateStateComposition))
+        _need(type(composition) in (MixedTemplateComposition, MixedTemplateStateComposition, ControlledReloadComposition))
+        controlled = type(composition) is ControlledReloadComposition
+        if controlled:
+            forward_root = store.read(_key(record.operation_id, record.plan.fingerprint, 'forward', 'root'))
+            reverse_root = store.read(_key(record.operation_id, record.plan.fingerprint, 'rollback', 'root'))
+            if forward_root is None and reverse_root is None:
+                continue  # Completed legacy operations have no lifecycle records.
+            _need(forward_root is not None)
         digests = dict(composition.prepared_digests)
         chain = RegistryReceiptChain.reopen(store, record.operation_id, record.plan, baseline.receipt, digests)
         _need(not chain.writable and chain.active is None)
         head = chain.reconstruct_inputs().head
         staged = 'automation' in baseline.receipt.changed_domains
         if record.status == 'applied' and record.direction == 'forward':
+            _need(not controlled or reverse_root is None)
             _need(record.phases == ('verified',) * len(record.plan.steps))
             root = _completed(store, record.operation_id, record.plan, digests, 'forward', 'applied', head, stage_required=staged)
             _need(root['head'] == chain.root_digest)
