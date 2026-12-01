@@ -60,7 +60,7 @@ class NativeActiveNameObservationTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest('paired Core versions')
         f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_mutations_setup_and_reverse')
         await f.asyncSetUp()
-        self.addAsyncCleanup(f.doAsyncCleanups)
+        self.addAsyncCleanup(f.asyncTearDown)
         hass = f.f.hass
         self.assertTrue(await async_setup_component(hass, 'sensor', {'sensor': []}))
 
