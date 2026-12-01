@@ -128,23 +128,21 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             **({'source_consumers': True} if source_consumers else {}),
             foreign_device=foreign_device)
         hass = self.f.hass
+        native_failures = []
         if foreign_device:
             io_type = self.module('native_registry').NativeRegistryIO
             if not source_consumers:
-                for cls, name in ((self.module('native_registry_transaction').ReceiptedRegistryTransactionAdapter, '_read'),
-                                  (self.module('native_registry_transaction').ReceiptedRegistryTransactionAdapter, '_effect'),
-                                  (self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'finish_native'),
-                                  (self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'verify_effect'),
-                                  (self.module('native_registry_receipts').RegistryReceiptChain, 'complete')):
+                for cls, name in ((self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'finish_native'),):
                     original_method = getattr(cls, name)
                     def wrap(method, label):
                         async def probe(*args, **kwargs):
                             try:
-                                result = await method(*args, **kwargs)
-                                print('NARROW_PROBE', label, 'ok', flush=True)
-                                return result
+                                return await method(*args, **kwargs)
                             except Exception as error:
-                                print('NARROW_PROBE', label, type(error).__name__, str(error), flush=True)
+                                witness = args[0].witness
+                                native_failures.append((str(error), witness.source_runs,
+                                    len(witness.tasks), tuple((item.phase, item.dispatched)
+                                                              for item in witness.emissions)))
                                 raise
                         return probe
                     self.enterContext(patch.object(cls, name, wrap(original_method, name)))
@@ -180,7 +178,7 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         try:
             caller = hass.async_create_task(runtime.native_forward(hass, mapping,
                 guard=lambda: None, refresh=refresh), 'foreground YAML server forward', eager_start=False)
-            if foreign_device and source_consumers:
+            if foreign_device:
                 # The actual native call returned, but mixed ownership cannot
                 # yet prove a concurrent device change belongs outside every
                 # source and live consumer. The durable result remains unknown.
@@ -188,6 +186,10 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                                             'template_yaml_server_apply_unresolved'):
                     await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
                 self.assertEqual(len(interleaved), 1)
+                if not source_consumers:
+                    self.assertEqual(len(native_failures), 1)
+                    self.assertEqual(native_failures[0][0], 'native_rename_emissions_native_evidence_incomplete')
+                    print('NARROW_NATIVE_EVIDENCE', native_failures[0], flush=True)
                 self.assertEqual(len(captured), 1)
                 session = captured[0][4]
                 journal = self.module('journal').native_journal(hass)
@@ -214,13 +216,6 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 return
             result = await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
             self.assertEqual(result['state'], 'applied')
-            if foreign_device:
-                self.assertEqual(len(interleaved), 1)
-                await hass.async_block_till_done()
-                from homeassistant.helpers import device_registry as dr
-                cold = dr.DeviceRegistry(hass)
-                await cold.async_load()
-                self.assertEqual(cold.async_get(self.foreign_device.id).name, 'After drift')
             record = await runtime.journal.load(result['operation_id'])
             self.assertEqual(tuple(s.adapter for s in record.plan.steps),
                              ('registry',) * len(mapping) + ('yaml',))
@@ -257,11 +252,6 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 'foreground YAML server reverse', eager_start=False)
             reverse = await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
             self.assertEqual(reverse['state'], 'rolled_back')
-            if foreign_device:
-                await hass.async_block_till_done()
-                cold = dr.DeviceRegistry(hass)
-                await cold.async_load()
-                self.assertEqual(cold.async_get(self.foreign_device.id).name, 'After drift')
             self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original)
             final = await runtime.journal.load(result['operation_id'])
             self.assertEqual(final.plan.native_inputs, original_ref)
@@ -312,7 +302,7 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_mixed_foreign_device_update_remains_unknown_after_reopen(self):
         await self.flow(variant='mixed', source_consumers=True, foreign_device=True)
 
-    async def test_simple_mixed_foreign_device_update_fresh_inverse(self):
+    async def test_simple_mixed_foreign_device_update_emission_refusal(self):
         await self.flow(variant='sensor', foreign_device=True)
 
     async def test_handoff_root_last_guard_refusal_restores_bindings_and_monitors(self):
