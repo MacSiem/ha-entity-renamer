@@ -153,6 +153,13 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                     return await native_finish(effect)
                 except self.module('native_rename_emission_classifier').NativeRenameEmissionError:
                     witness = effect.witness
+                    source_complete = (witness.source_runs == 1 and len(witness.tasks) == 1
+                                       and all(task.done() and not task.cancelled()
+                                               and task.exception() is None and record[2]
+                                               for task, record in witness.tasks.items()))
+                    dispatch_complete = (not witness._pending_dispatches()
+                                         and len(witness.emissions) == 3
+                                         and all(item.dispatched for item in witness.emissions))
                     emission_diagnostics.append({
                         'source_runs': witness.source_runs,
                         'source_tasks': [(task.done(), task.cancelled(), record[2])
@@ -163,6 +170,8 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                         'dispatches': len(witness.dispatches),
                         'constructors': len(witness.constructors),
                         'keyed': len(witness.keyed),
+                        'source_complete': source_complete,
+                        'dispatch_complete': dispatch_complete,
                         'entity_registry_listeners': len(hass.bus._listeners.get(
                             'entity_registry_updated', ())),
                         'device_registry_listeners': len(hass.bus._listeners.get(
@@ -199,15 +208,17 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(interleaved), 1)
                 self.assertEqual(len(captured), 1)
                 self.assertEqual(emission_diagnostics, [{
-                    'source_runs': 1,
-                    'source_tasks': [(True, False, True)],
-                    'emissions': [('registry', True, True), ('remove', True, True), ('add', True, True)],
+                    'source_runs': 0,
+                    'source_tasks': [],
+                    'emissions': [],
                     'pending': 0,
                     'dispatches': 0,
                     'constructors': 0,
                     'keyed': 0,
-                    'entity_registry_listeners': emission_diagnostics[0]['entity_registry_listeners'],
-                    'device_registry_listeners': emission_diagnostics[0]['device_registry_listeners'],
+                    'source_complete': False,
+                    'dispatch_complete': False,
+                    'entity_registry_listeners': 9,
+                    'device_registry_listeners': 1,
                 }])
                 session = captured[0][4]
                 journal = self.module('journal').native_journal(hass)
