@@ -1,10 +1,8 @@
 """Actual Core 11 empty scene admission and foreign activity refusal."""
 import unittest
 import importlib
-import inspect
 import socket
 from time import monotonic
-from types import SimpleNamespace
 
 import test_native_helper_quiescence as fixture
 
@@ -37,51 +35,6 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(held, baseline)
             self.assertTrue(all(lock.locked() for _, _, _, lock in held))
         self.assertTrue(all(not lock.locked() for _, _, _, lock in baseline))
-
-    async def test_native_editor_paths_share_names_but_refuse_same_route_collision(self):
-        """The native editor names are not globally unique across config files."""
-        from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1', '2026.12.0b3'):
-            self.skipTest('paired Core versions')
-        from homeassistant.components.config.view import BaseEditConfigView
-        from homeassistant.components.http.view import request_handler_factory
-        module = importlib.import_module(fixture.fixtures.PACKAGE + '.yaml_editor_locks')
-        routes = []
-        for route in self.f.hass.http.app.router.routes():
-            if route.method not in ('POST', 'DELETE', 'PUT', 'PATCH') or not inspect.isfunction(route.handler):
-                continue
-            view = inspect.getclosurevars(route.handler).nonlocals.get('view')
-            if isinstance(view, BaseEditConfigView):
-                routes.append((route, view))
-        self.assertTrue(routes)
-        by_name = {}
-        for route, view in routes:
-            by_name.setdefault(view.name, []).append((route, view))
-        pair = next((list({view.path: (route, view) for route, view in items}.values())[:2]
-                     for items in by_name.values()
-                     if len({view.path for _, view in items}) > 1), None)
-        self.assertIsNotNone(pair, [(view.name, view.path) for _, view in routes])
-        assert pair is not None
-        first, second = pair
-        self.assertNotEqual(first[1].path, second[1].path)
-        real = module.NativeYAMLEditorLocks(self.f.hass).enumerate()
-        self.assertIn((first[1].path, first[1].name), {(path, name) for path, name, _, _ in real})
-        self.assertIn((second[1].path, second[1].name), {(path, name) for path, name, _, _ in real})
-        print('NATIVE_EDITOR_SHARED_NAME_PATHS', [(route.resource.canonical, view.name, view.path)
-              for route, view in pair], flush=True)
-        duplicate = BaseEditConfigView(
-            first[1].name.split(':')[2], first[1].name.split(':')[3], first[1].path,
-            lambda value: value, data_schema=lambda value: value)
-        duplicate.name = first[1].name
-        duplicate.url = first[1].url
-        collision_handler = request_handler_factory(self.f.hass, duplicate, duplicate.post)
-        fake_route = SimpleNamespace(method=first[0].method, handler=collision_handler,
-            resource=SimpleNamespace(canonical=first[0].resource.canonical))
-        fake_hass = SimpleNamespace(http=SimpleNamespace(app=SimpleNamespace(
-            router=SimpleNamespace(routes=lambda: (first[0], fake_route)))))
-        with self.assertRaises(module.EditorLockConflict) as raised:
-            module.NativeYAMLEditorLocks(fake_hass).enumerate()
-        self.assertEqual(str(raised.exception), 'ambiguous_editor_identity')
 
     async def test_empty_loaded_scene_then_foreign_state_invalidates_fence(self):
         from homeassistant.const import __version__

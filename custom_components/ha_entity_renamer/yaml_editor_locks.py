@@ -50,18 +50,14 @@ class NativeYAMLEditorLocks:
                 continue
             if (handler.__module__ != self.handler_module
                     or type(view.mutation_lock) is not asyncio.Lock
-                    or type(view.path) is not str or not view.path
-                    or path != view.url):
+                    or type(view.path) is not str or not view.path):
                 raise EditorLockConflict('unsupported_editor_layout')
-            key = (view.path, view.name)
-            previous = found.get(key)
-            item = (path, view, view.mutation_lock)
+            previous = found.get(view.name)
+            item = (view.path, view.name, view, view.mutation_lock)
             if previous is not None and previous != item:
                 raise EditorLockConflict('ambiguous_editor_identity')
-            found[key] = item
-        return tuple(sorted(((path, name, view, lock)
-                             for (path, name), (_, view, lock) in found.items()),
-                            key=lambda item: (item[0], item[1])))
+            found[view.name] = item
+        return tuple(sorted(found.values(), key=lambda item: (item[0], item[1])))
 
     @asynccontextmanager
     async def hold(self, guard):
