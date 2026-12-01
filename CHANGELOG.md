@@ -16,6 +16,8 @@
   waiting guidance. Apply and inspection may take several minutes; no timing
   or coverage of every configuration is guaranteed.
 - Retain the native precision and version limits documented in the README.
+  Prior stable and beta evidence is scoped to its original commits; the beta
+  warning requires confirmation on the exact candidate.
 
 
 ## 4.6.1 (2026-10-29)

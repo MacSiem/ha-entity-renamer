@@ -29,19 +29,20 @@ The HACS minimum of 2025.6.0 is a coarse installation filter, not a claim
 that all later Home Assistant versions support the migration backend. Native
 write paths have version and family-specific checks; availability depends on
 the exact operation and its dependencies. In particular, a read-only result on
-2025.6 is not evidence of migration support. Intermediate versions and betas
-are not covered by the tested scopes below.
+2025.6 is not evidence of migration support. Intermediate versions and beta builds are not covered unless identified below.
 Some read-only functions may remain available; unverified paths refuse or
 report incomplete data rather than granting migration authority. See the
 [candidate migration guide](MIGRATION.md).
 
 ### Tested versions and scope
 
-The following results cover selected synthetic configurations of the unreleased
-candidate. They do not establish compatibility with every setup or combination.
+The following historical results cover selected synthetic configurations of the unreleased
+candidate on earlier commits; they are not passes on the current exact commit. They do not establish compatibility with every setup or combination. Historical qualification details: [tested versions matrix](https://github.com/MacSiem/ha-entity-renamer/blob/main/docs/tested-versions-matrix.md) where available; the controlled HACS evidence was recorded at commit `1104eb2`.
 
 | Versions | Tested scope and limits |
 |---|---|
+| Core 2026.11.1, scoped stable run #44568 on `31b` | Historical scoped evidence; it does not certify the current exact candidate. |
+| Core 2026.12.0b3, scoped run #44596 on `aed30a9` | Historical beta evidence with a warning; the warning and behavior require confirmation on the exact candidate. |
 | Home Assistant Core 2026.11.1; Powercalc 1.27.0 | A mixed real-card flow applied a reviewed batch and a separately reviewed fresh inverse. Product checks covered the selected registry changes, Powercalc, Energy, Utility Meter, HomeKit, Template, Automation, Script, dashboard and history consumers. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
@@ -118,8 +119,9 @@ scan limitations. Custom or external consumers may not be discoverable, so
 check them separately. Tests cover multiple Home Assistant versions and
 instances with different data; they cannot guarantee every configuration.
 
-The candidate protects the observed history, statistics, identity and numeric
-values during admitted changes and verifies the affected scope. This is not a
+For an admitted plan the candidate checks the affected Recorder history and statistics,
+identity and values. Historical coverage is limited to the tested scopes; verify
+the result for your own data. This is not a
 claim that every possible setup or interrupted operation can be restored.
 For Powercalc 1.26.1, Home Assistant 2025.6 is unsupported; Powercalc itself
 requires 2026.4 or newer. Other candidate components have their own supported
@@ -130,7 +132,7 @@ behavior. Keep the full backup and verify the actual result.
 | Automatic | Your review |
 |---|---|
 | Load registries and prepare proposals | Choose changes and inspect the plan and coverage limits |
-| Check recognized dependencies and validate the reviewed operation | Check undiscovered external or custom references |
+| Check recognized dependencies and validate the reviewed operation | Check undiscovered external, custom, dynamic and unsupported references; update them manually where needed |
 | Show observed progress and independent inspection | Decide whether an admitted restore should be performed |
 
 ## Screenshots
@@ -241,7 +243,9 @@ A routine Core restart is not implied by every rename.
 
 **Does this send data anywhere?**
 The card communicates with your Home Assistant instance, and the candidate
-backend reads and writes local Home Assistant data as described below. The
+backend reads registries, configuration and relevant Recorder data to prepare and inspect
+a plan. An administrator-confirmed admitted operation can write the reviewed local
+changes and a local journal; browser history and preferences remain in that browser. The
 card does not automatically submit an issue report; the GitHub issue and
 optional support links open external sites only when selected. Review exports
 before sharing them, and never include private configuration or credentials

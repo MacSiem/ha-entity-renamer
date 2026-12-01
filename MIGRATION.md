@@ -4,7 +4,7 @@
 
 ## Before any change
 
-Make and verify a full Home Assistant backup, including dashboards, configuration and `.storage`, and know how to restore it. Account-scoped card history is kept in the browser, outside the Home Assistant backup; export it before moving to a different browser or clearing its data if you need a separate copy. Note the current card configuration and resources. Review version and family restrictions in [README](README.md). The candidate has been tested on selected versions and data, not every configuration. A reload can interrupt running automations and scripts. Avoid a migration while an operation is running or its result is unknown; never replay UNKNOWN. Use journal inspection and a newly admitted, separately confirmed restore where available.
+Make and verify a full Home Assistant backup, including dashboards, configuration and `.storage`, and know how to restore it. Account-scoped card history is kept in the browser, outside the Home Assistant backup; export it before moving to a different browser or clearing its data if you need a separate copy. Note the current card configuration and resources. Review version and family restrictions in [README](README.md). Historical tests cover selected versions and data on earlier commits, not every configuration or this exact package. HACS fresh installation and upgrade require qualification on the exact package before release. A reload can interrupt running automations and scripts. Avoid a migration while an operation is running or its result is unknown; never replay UNKNOWN. Use journal inspection and a newly admitted, separately confirmed restore where available.
 
 ## Fresh installation (draft for the future release)
 
@@ -28,7 +28,7 @@ The 5.0.0 package is not published from this branch. Public availability and HAC
 
 # Polski
 
-**Niewydany kandydat 5.0.0; instrukcja opisuje przygotowywaną wersję.** Publiczne 4.6.1 jest pluginem Dashboard. Przygotowany osobno bridge 4.6.2 jest wymagany na ścieżce 4.6.1 → 4.6.2 → unified 5.0.0. Kandydat jest jednym pakietem Integration z pełną kartą i backendem; główny plik JS repozytorium jest kartą zgodności z działaniem 4.6.1, nie instaluje backendu.
+**Niewydany kandydat 5.0.0; instrukcja opisuje przygotowywaną wersję.** Publiczne 4.6.1 jest pluginem Dashboard. Historyczne testy dotyczą wybranych wersji i danych na wcześniejszych commitach; nową instalację i aktualizację HACS trzeba sprawdzić na dokładnym pakiecie przed wydaniem. Przygotowany osobno bridge 4.6.2 jest wymagany na ścieżce 4.6.1 → 4.6.2 → unified 5.0.0. Kandydat jest jednym pakietem Integration z pełną kartą i backendem; główny plik JS repozytorium jest kartą zgodności z działaniem 4.6.1, nie instaluje backendu.
 
 ## Przygotowanie
 
