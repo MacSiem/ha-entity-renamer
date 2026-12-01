@@ -420,7 +420,7 @@ class NativePrepareWebSocketScaleTests(auth.NativeQueuePrepareAuthTests):
 
     async def test_two_background_device_updates_allow_review_without_effect(self):
         import inspect
-        runtime, mapping, _, _, device = await self.restored_source()
+        runtime, mapping, uuids, original_yaml, device = await self.restored_source()
         hass = self.f.hass
         old, new = next(iter(mapping.items()))
         native = self.module('native_discovery_inputs')
@@ -443,16 +443,56 @@ class NativePrepareWebSocketScaleTests(auth.NativeQueuePrepareAuthTests):
             return await original(hass, guard=guard, settle=settle, on_settle=on_settle)
         async def refresh(): pass
         with patch.object(native, 'async_observe_discovery_inputs', observe):
-            await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
+            review = await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
                 entity_names={old: 'Reviewed fixture'}, device_names={device.id: 'Reviewed device'},
                 guard=lambda: None, refresh=refresh)
         self.assertEqual(len(seen), 2)
         self.assertEqual(len(set(seen)), 2)
         self.assertTrue(all(self.f.device.async_get(identity) is not None for identity in seen))
-        self.assertTrue(runtime.reviews)
+        self.assertEqual(list(runtime.reviews), [review['operation_id']])
+        plan = runtime.reviews[review['operation_id']].plan
+        baseline, _ = runtime.preparations.resolve_composition(plan.native_inputs)
+        device_file = next(file for file in baseline.files if file.key == 'core.device_registry')
+        self.assertEqual(device_file.raw, Path(self.f.device._store.path).read_bytes())
         self.assertFalse(await runtime.journal.all())
-        self.assertIsNotNone(self.f.entity.async_get(old))
+        self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
         self.assertIsNone(self.f.entity.async_get(new))
+        self.assertIsNone(self.f.device.async_get(device.id).name_by_user)
+        self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original_yaml)
+
+    async def test_native_device_settle_refuses_new_link_to_selected_entity_device(self):
+        import inspect
+        runtime, mapping, uuids, original_yaml, device = await self.restored_source()
+        hass = self.f.hass
+        old, new = next(iter(mapping.items()))
+        native = self.module('native_discovery_inputs')
+        original = native.async_observe_discovery_inputs
+        seen = []
+
+        async def observe(hass, *, guard, settle=False, on_settle=None):
+            frames = inspect.stack()
+            initial = any(frame.function == 'position_at_inputs'
+                          and frame.frame.f_locals.get('propagate_pending') is True for frame in frames)
+            accepted = any(frame.function == 'async_observe_accepted_state_bindings' for frame in frames)
+            if initial and accepted and not settle and not seen:
+                entry = hass.config_entries.async_entries('threshold')[0]
+                row = self.f.device.async_get_or_create(config_entry_id=entry.entry_id,
+                    identifiers={('threshold', 'linked-background-device')}, via_device_id=device.id)
+                seen.append(row.id)
+            return await original(hass, guard=guard, settle=settle, on_settle=on_settle)
+
+        async def refresh(): pass
+        with patch.object(native, 'async_observe_discovery_inputs', observe):
+            with self.assertRaisesRegex(self.module('transaction').Refused, 'review_selected_source_changed'):
+                await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
+                    entity_names={old: 'Reviewed fixture'}, guard=lambda: None, refresh=refresh)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(self.f.device.async_get(seen[0]).via_device_id, device.id)
+        self.assertFalse(runtime.reviews)
+        self.assertFalse(await runtime.journal.all())
+        self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
+        self.assertIsNone(self.f.entity.async_get(new))
+        self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original_yaml)
 
     async def test_initial_pending_replans_source_change_during_settle(self):
         import inspect
