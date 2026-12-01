@@ -4,7 +4,7 @@
 
 ## Before any change
 
-Make and verify a full Home Assistant backup, including dashboards, configuration and `.storage`, and know how to restore it. Account-scoped card history is kept in the browser, outside the Home Assistant backup; export it before moving to a different browser or clearing its data if you need a separate copy. Note the current card configuration and resources. Review version and family restrictions in [README](README.md). The candidate has been tested on selected versions and data, not every configuration. A reload can interrupt running automations and scripts. Avoid a migration while an operation is running or its result is unknown; never replay UNKNOWN. Use journal inspection and a newly admitted, separately confirmed restore where available.
+Make and verify a full Home Assistant backup, including dashboards, configuration and `.storage`, and know how to restore it. Account-scoped card history is kept in the browser, outside the Home Assistant backup; export it before moving to a different browser or clearing its data if you need a separate copy. Note the current card configuration and resources. Review version and family restrictions in [README](README.md). Historical tests cover selected versions and data on earlier commits, not every configuration or this exact package. HACS fresh installation and upgrade require qualification on the exact package before release. A reload can interrupt running automations and scripts. Avoid a migration while an operation is running or its result is unknown; never replay UNKNOWN. Use journal inspection and a newly admitted, separately confirmed restore where available.
 
 ## Fresh installation (draft for the future release)
 
@@ -13,6 +13,8 @@ Make and verify a full Home Assistant backup, including dashboards, configuratio
 3. Check that the integration is loaded, the full card opens and only the intended card resource is present. If it does not, stop and inspect HA logs and resources before trying changes.
 
 ## Existing 4.6.1 or bridge 4.6.2
+
+The steps below apply to a separate HACS 2.0.5 installation. Home Assistant’s built-in Marketplace can automatically take over an older HACS installation. If yours was taken over, stay on the 4.6.2 bridge until the Integration category is publicly available and migration instructions have been verified.
 
 1. Back up and record the existing configuration as above. Update the Dashboard plugin from 4.6.1 to the 4.6.2 transition bridge before continuing to 5.0.0. The bridge retains the legacy workflow and displays a migration notice; it does not itself migrate or uninstall anything.
 2. When 5.0.0 is released, update the existing Dashboard entry to its 5.0.0 compatibility card and reload the browser. Open your existing Entity Renamer card and its migration information. As an administrator, wait for all HACS downloads and updates to finish and do not start another during this step. Choose **Prepare migration in HACS**, read the confirmation and confirm only after verifying your backup. This changes the HACS repository entry to Integration; it does not uninstall the old card, delete its files or resources, rename anything or remove history. Wait for the ready message. The step requires HACS 2.0.5 and a connected administrator session; HACS does not provide an atomic lock against other clients. If the result cannot be confirmed, stop: inspect HACS and do not repeat the operation blindly, including from another browser. The attempt marker is stored in this browser, so clearing browser data is not a safe retry. Once ready, open HACS, download Entity Renamer as **Integration**, restart Home Assistant, add it through the config flow and refresh the browser.
@@ -28,7 +30,7 @@ The 5.0.0 package is not published from this branch. Public availability and HAC
 
 # Polski
 
-**Niewydany kandydat 5.0.0; instrukcja opisuje przygotowywaną wersję.** Publiczne 4.6.1 jest pluginem Dashboard. Przygotowany osobno bridge 4.6.2 jest wymagany na ścieżce 4.6.1 → 4.6.2 → unified 5.0.0. Kandydat jest jednym pakietem Integration z pełną kartą i backendem; główny plik JS repozytorium jest kartą zgodności z działaniem 4.6.1, nie instaluje backendu.
+**Niewydany kandydat 5.0.0; instrukcja opisuje przygotowywaną wersję.** Publiczne 4.6.1 jest pluginem Dashboard. Historyczne testy dotyczą wybranych wersji i danych na wcześniejszych commitach; nową instalację i aktualizację HACS trzeba sprawdzić na dokładnym pakiecie przed wydaniem. Przygotowany osobno bridge 4.6.2 jest wymagany na ścieżce 4.6.1 → 4.6.2 → unified 5.0.0. Kandydat jest jednym pakietem Integration z pełną kartą i backendem; główny plik JS repozytorium jest kartą zgodności z działaniem 4.6.1, nie instaluje backendu.
 
 ## Przygotowanie
 
@@ -41,6 +43,8 @@ Wykonaj i sprawdź pełną kopię Home Assistant, także dashboardów, konfigura
 3. Sprawdź załadowanie integracji, pełną kartę i pojedynczy właściwy zasób. Przy błędzie zatrzymaj się i sprawdź logi oraz zasoby.
 
 ## Z 4.6.1 lub bridge 4.6.2
+
+Poniższe kroki dotyczą oddzielnej instalacji HACS 2.0.5. Wbudowany Marketplace Home Assistant może automatycznie przejąć starszą instalację HACS. Jeśli tak się stało, pozostań na bridge 4.6.2 do publicznej dostępności kategorii Integration i zweryfikowania instrukcji migracji.
 
 1. Przygotuj kopię i zapis konfiguracji. Przed przejściem do 5.0.0 zaktualizuj plugin Dashboard z 4.6.1 do bridge 4.6.2. Bridge zachowuje dotychczasową funkcję i pokazuje komunikat; sam niczego nie migruje ani nie odinstalowuje.
 2. Po wydaniu 5.0.0 zaktualizuj istniejący wpis Dashboard do karty zgodności 5.0.0 i odśwież przeglądarkę. Otwórz dotychczasową kartę Entity Renamer i informację o migracji. Jako administrator poczekaj na koniec wszystkich pobierań i aktualizacji HACS; nie uruchamiaj innych w trakcie. Wybierz **Przygotuj migrację w HACS**, przeczytaj potwierdzenie i potwierdź dopiero po sprawdzeniu kopii. Krok przełącza wpis repozytorium HACS na Integration; nie odinstalowuje starej karty, nie usuwa jej plików, zasobów, historii ani danych HA i nie zmienia nazw. Poczekaj na komunikat gotowości. Wymagane są HACS 2.0.5 i aktywna sesja administratora; HACS nie zapewnia atomowej blokady wobec innych klientów. Jeśli nie można potwierdzić wyniku, zatrzymaj się: sprawdź HACS i nie ponawiaj operacji w ciemno, również w innej przeglądarce. Znacznik próby jest w tej przeglądarce; usunięcie jej danych nie jest bezpiecznym ponowieniem. Po komunikacie gotowości otwórz HACS, pobierz Entity Renamer jako **Integration**, zrestartuj HA, dodaj integrację w konfiguracji i odśwież przeglądarkę.
