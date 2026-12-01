@@ -704,14 +704,24 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                       'document_sha256': _sha(_json(state['document']))}
                 for key, state in states.items()}
 
+    def _foreign_device_eligible(self):
+        """Only the standalone registry contract has qualified drift proof."""
+        reference = self.plan.native_inputs
+        row = self.preparations.plans.get(reference[0]) if reference else None
+        payload = row.get('payload') if type(row) is dict else None
+        return (self.version == '2026.11.1'
+                and set(self.plan.required_scopes) == {'registry'}
+                and set(self.plan.verification_adapters) == {'registry'}
+                and all(step.adapter == 'registry' for step in self.plan.steps)
+                and type(payload) is dict and payload.get('composition') is None)
+
     def _foreign_device_advance(self, states, payload, head, sequence):
         """Replay a single pre-intent, independently observed device image."""
         from .native_input_baseline import _envelope
         from .native_discovery_inputs import DiscoveryNativeFile, DiscoveryNativeInputs
         from .review_device_settle import _unrelated_device_change
         from .transaction import Refused
-        if (self.version != '2026.11.1' or sequence != 0
-                or any(step.adapter != 'registry' for step in self.plan.steps)
+        if (not self._foreign_device_eligible() or sequence != 0
                 or set(payload) != {'kind', 'schema', 'chain', 'operation_id', 'fingerprint',
                                     'source_chain', 'sequence', 'source', 'raw', 'identity'}
                 or payload['kind'] != 'foreign_device_delta' or payload['schema'] != 1
@@ -800,8 +810,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         """
         from .native_input_observation import NativeInputObservation, async_observe_native_inputs
         if (not self.writable or self.active is not None or not callable(guard)
-                or self.version != '2026.11.1'
-                or any(step.adapter != 'registry' for step in self.plan.steps)):
+                or not self._foreign_device_eligible()):
             _fail('foreign_device_scope_invalid')
         states, head, sequence, completed, pending = self._reconstruct()
         if sequence != 0 or completed or pending is not None or head != self.root_digest:

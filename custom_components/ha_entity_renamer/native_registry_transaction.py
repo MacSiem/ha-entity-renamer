@@ -215,9 +215,9 @@ class ReceiptedRegistryTransactionAdapter(RegistryTransactionAdapter):
             nonlocal intent, before, node
             if intent is not None:
                 raise Refused('Registry mutation hook repeated')
-            if (self.chain.version == '2026.11.1' and context.index == 0
-                    and direction == 'forward'
-                    and all(item.adapter == 'registry' for item in self.chain.plan.steps)):
+            if (self.chain._foreign_device_eligible() and context.index == 0
+                    and direction == 'forward' and self._template_state_root is None
+                    and self._controlled_handoff is None and not self._own_escrows):
                 # Only this first pristine registry-only boundary has a
                 # durable foreign-device event. Later boundaries stay strict.
                 await self.chain.accept_foreign_device_before_first_intent(
