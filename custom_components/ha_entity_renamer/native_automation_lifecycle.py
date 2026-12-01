@@ -78,6 +78,22 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
     from .native_registry_receipts import RegistryReceiptChain, native_registry_receipt_store
     candidates = []
     for record in await journal.all():
+        if record.status == 'refused':
+            # Preserve the old prewrite-refusal scope even if its preparation
+            # is unavailable; only a valid controlled profile can own the new
+            # lifecycle evidence that must still be inspected.
+            reference = record.plan.native_inputs
+            if type(reference) is not tuple or len(reference) != 3:
+                continue
+            row = preparations.plans.get(reference[0])
+            if type(row) is not dict or row.get('digest') != reference[1]:
+                continue
+            payload = row.get('payload')
+            if type(payload) is not dict:
+                continue
+            composition = payload.get('composition')
+            if type(composition) is not dict or composition.get('profile') != 'template_controlled_reload_v1':
+                continue
         if record.plan.required_scopes != ('registry', 'yaml'):
             continue
         reference = record.plan.native_inputs
@@ -106,6 +122,7 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
                     for direction in ('forward', 'rollback') for stage in (
                         'quiesce_intent', 'quiesce_receipt', 'stage_intent', 'stage_receipt',
                         'restore_intent', 'restore_receipt', 'completed')))
+                _need(record.status in ('applied', 'rolled_back', 'refused'))
                 continue  # Completed legacy operations have no lifecycle records.
             _need(forward_root is not None)
         digests = dict(composition.prepared_digests)
