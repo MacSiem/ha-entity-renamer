@@ -56,7 +56,7 @@ class MemoryDurable:
             raise OSError('synthetic lost save acknowledgement')
 
 
-async def fixture(padding=0, deleted_count=0):
+async def fixture(padding=0, deleted_count=0, version='2026.10.2'):
     data = [
         {'entities': [{'id': 'one', 'entity_id': 'sensor.one', 'name': 'One',
                        'modified_at': 'original', 'opaque': {'keep': [False, 1.0]}},
@@ -78,7 +78,9 @@ async def fixture(padding=0, deleted_count=0):
     data[0]['entities'][2]['padding'] = 'x' * padding
     data[1]['devices'][1]['padding'] = 'x' * padding
     data[2]['entries'][0]['padding'] = 'x' * padding
-    schemas = [(1, 23), (3, 4), (1, 5)]
+    if version == '2026.11.1' and not padding:
+        del data[1]['devices'][1]['padding']
+    schemas = [(1, 24 if version == '2026.11.1' else 23), (3, 4), (1, 5)]
     observations = tuple(receipts.RegistryRawObservation(key, raw({
         'key': key, 'version': schemas[i][0], 'minor_version': schemas[i][1],
         'data': data[i]}),
@@ -90,7 +92,7 @@ async def fixture(padding=0, deleted_count=0):
          tuple(sorted(receipts.KEYS))),
     )
     receipt = validation.ValidationReceipt('/synthetic/never-read', sources, directories,
-                                           (), ('script',), (), '2026.10.2')
+                                           (), ('script',), (), version)
     files = tuple(baseline.NativeInputFile(o.key, o.raw, o.identity,
                   baseline._json(json.loads(o.raw)['data'])) for o in observations)
     original = baseline.NativeInputBaseline(baseline._receipt_bytes(receipt), files)
@@ -578,6 +580,57 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                     fresh = await reopened(f)
                     with self.assertRaisesRegex(receipts.RegistryReceiptError, 'unknown_unresolved_intent'):
                         fresh.expected(ctx, result)
+
+    async def test_pre_intent_foreign_device_event_replays_and_keeps_effect_fenced(self):
+        from unittest.mock import patch
+        observation_module = importlib.import_module(PACKAGE + '.native_input_observation')
+        for kind in ('add', 'update', 'remove', 'selected', 'unknown', 'member'):
+            with self.subTest(kind=kind):
+                f = await fixture(version='2026.11.1')
+                items = list(f['observations'])
+                document = json.loads(items[1].raw)
+                devices = document['data']['devices']
+                if kind == 'add':
+                    devices.append({'id': 'new-foreign-device', 'name_by_user': 'New'})
+                elif kind == 'remove':
+                    devices.pop(1)
+                elif kind == 'selected':
+                    devices[0]['name_by_user'] = 'Changed'
+                elif kind == 'unknown':
+                    devices[1]['unrecognized_field'] = 'Changed'
+                elif kind == 'member':
+                    devices[1]['via_device_id'] = 'device'
+                else:
+                    devices[1]['name_by_user'] = 'Changed'
+                items[1] = replace(items[1], raw=raw(document),
+                    identity=(items[1].identity[0], items[1].identity[1] + 20, items[1].identity[2]))
+                items = tuple(items)
+                observed = observation_module.NativeInputObservation(f['chain'].baseline.receipt_json,
+                    '2026.11.1', tuple(baseline.NativeInputFile(item.key, item.raw, item.identity,
+                        baseline._json(json.loads(item.raw)['data'])) for item in items))
+                async def observe(*args, **kwargs):
+                    return observed
+                with patch.object(observation_module, 'async_observe_native_inputs', observe):
+                    if kind in ('selected', 'unknown', 'member'):
+                        with self.assertRaisesRegex(receipts.RegistryReceiptError, 'foreign_device_scope_invalid'):
+                            await f['chain'].accept_foreign_device_before_first_intent(object(), guard=lambda: None)
+                        self.assertEqual(len(f['store'].rows), 1)
+                        continue
+                    self.assertTrue(await f['chain'].accept_foreign_device_before_first_intent(
+                        object(), guard=lambda: None))
+                current = await reopened(f)
+                current.verify_initial(items)
+                self.assertEqual(current.accepted_documents()['core.device_registry'], document)
+                self.assertEqual(current.accepted_documents()['core.device_registry']['data']['devices'][0],
+                                 json.loads(f['observations'][1].raw)['data']['devices'][0])
+                ctx = context(f, 0, ['intent', 'pending', 'pending'])
+                intent = await f['chain'].begin(ctx, items)
+                result, mutation, audit = effect(items, f['changes'][0])
+                await f['chain'].complete(intent, ctx, items, result, mutation=mutation, audit=audit)
+                fresh = await reopened(f)
+                stable = context(f, 0, ['verified', 'pending', 'pending'])
+                fresh.expected(stable, result)
+                self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
 
     async def test_lost_save_ack_poisons_existing_prepared_store_fresh_reads_only(self):
         for lost_at in ('intent', 'receipt'):

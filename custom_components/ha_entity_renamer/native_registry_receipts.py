@@ -16,6 +16,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 import asyncio
+import base64
 import hashlib
 import inspect
 import json
@@ -703,6 +704,115 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                       'document_sha256': _sha(_json(state['document']))}
                 for key, state in states.items()}
 
+    def _foreign_device_advance(self, states, payload, head, sequence):
+        """Replay a single pre-intent, independently observed device image."""
+        from .native_input_baseline import _envelope
+        from .native_discovery_inputs import DiscoveryNativeFile, DiscoveryNativeInputs
+        from .review_device_settle import _unrelated_device_change
+        from .transaction import Refused
+        if (self.version != '2026.11.1' or sequence != 0
+                or any(step.adapter != 'registry' for step in self.plan.steps)
+                or set(payload) != {'kind', 'schema', 'chain', 'operation_id', 'fingerprint',
+                                    'source_chain', 'sequence', 'source', 'raw', 'identity'}
+                or payload['kind'] != 'foreign_device_delta' or payload['schema'] != 1
+                or type(payload['schema']) is not int or payload['chain'] != self.root_id
+                or payload['operation_id'] != self.operation_id
+                or payload['fingerprint'] != self.plan.fingerprint
+                or payload['source_chain'] != head or payload['sequence'] != sequence
+                or type(payload['sequence']) is not int or payload['source'] != self._summary(states)):
+            _fail('foreign_device_binding_mismatch')
+        try:
+            raw = base64.b64decode(payload['raw'], validate=True)
+            if base64.b64encode(raw).decode('ascii') != payload['raw']:
+                _fail('foreign_device_encoding_invalid')
+            document = _envelope(raw, KEYS[1], self.version)
+        except (ValueError, TypeError):
+            _fail('foreign_device_encoding_invalid')
+        identity = payload['identity']
+        old = states[KEYS[1]]
+        if (type(identity) is not list or len(identity) != 3
+                or any(type(value) is not int or value < 0 for value in identity)
+                or identity[1] == 0 or not stat.S_ISREG(identity[2])
+                or identity[0] != old['identity'][0] or identity[2] != old['identity'][2]):
+            _fail('file_identity_invalid')
+        # Never adopt deleted/child registry rows. Every device with an entity
+        # reference is protected, including retained deleted entity records.
+        before_data, after_data = old['document']['data'], document['data']
+        if any(_json(before_data[key]) != _json(after_data[key])
+               for key in ('child_devices', 'deleted_devices')):
+            _fail('foreign_device_scope_invalid')
+        protected = {change.identity for change in self.changes if change.kind == 'device'}
+        entity_data = states[KEYS[0]]['document']['data']
+        for collection in ('entities', 'deleted_entities'):
+            for row in entity_data[collection]:
+                device_id = row.get('device_id')
+                if device_id is not None:
+                    if type(device_id) is not str or not device_id:
+                        _fail('foreign_device_scope_invalid')
+                    protected.add(device_id)
+        def image(current):
+            files = []
+            for key in KEYS:
+                entry = current[key]
+                files.append(DiscoveryNativeFile(key, b'', tuple(entry['identity']), 0, 0,
+                                                 _json(entry['document']['data'])))
+            return DiscoveryNativeInputs(self.version, self.original_receipt.config_root, tuple(files))
+        updated = deepcopy(states)
+        updated[KEYS[1]] = {'document': document, 'sha256': _sha(raw), 'identity': identity}
+        try:
+            unrelated = _unrelated_device_change(image(states), image(updated), set(), protected)
+        except (Refused, KeyError, TypeError, ValueError):
+            _fail('foreign_device_scope_invalid')
+        if not unrelated:
+            _fail('foreign_device_scope_invalid')
+        return updated
+
+    async def accept_foreign_device_before_first_intent(self, hass, *, guard):
+        """Record one independently observed delta; registry-only Core 11.1.
+
+        The native observer pins disk and checks the live managers and original
+        non-native sources. The caller retains its coordinator/editor lease.
+        No pending or completed effect is eligible for this first increment.
+        """
+        from .native_input_observation import NativeInputObservation, async_observe_native_inputs
+        if (not self.writable or self.active is not None or not callable(guard)
+                or self.version != '2026.11.1'
+                or any(step.adapter != 'registry' for step in self.plan.steps)):
+            _fail('foreign_device_scope_invalid')
+        states, head, sequence, completed, pending = self._reconstruct()
+        if sequence != 0 or completed or pending is not None or head != self.root_digest:
+            _fail('foreign_device_scope_invalid')
+        observed = await async_observe_native_inputs(hass, self.original_receipt, guard=guard)
+        guard()
+        if (type(observed) is not NativeInputObservation
+                or observed.original_receipt_json != self.baseline.receipt_json
+                or observed.version != self.version):
+            _fail('foreign_device_observation_invalid')
+        rows = tuple(RegistryRawObservation(item.key, item.raw, item.identity) for item in observed.files)
+        if len(rows) != 3 or tuple(item.key for item in rows) != KEYS:
+            _fail('observations_invalid')
+        for index in (0, 2):
+            expected = states[KEYS[index]]
+            item = rows[index]
+            if (list(item.identity) != expected['identity'] or _sha(item.raw) != expected['sha256']
+                    or _json(_loads(item.raw)) != _json(expected['document'])):
+                _fail('source_observation_mismatch')
+        device = rows[1]
+        if (list(device.identity) == states[KEYS[1]]['identity']
+                and _sha(device.raw) == states[KEYS[1]]['sha256']):
+            self._observe(rows, states)
+            return False
+        payload = {'kind': 'foreign_device_delta', 'schema': 1, 'chain': self.root_id,
+                   'operation_id': self.operation_id, 'fingerprint': self.plan.fingerprint,
+                   'source_chain': head, 'sequence': sequence, 'source': self._summary(states),
+                   'raw': base64.b64encode(device.raw).decode('ascii'),
+                   'identity': list(device.identity)}
+        self._foreign_device_advance(states, payload, head, sequence)
+        guard()
+        await self.store.create(_event_id(['foreign_device_delta', self.root_id, head]), payload,
+                                guard=guard)
+        return True
+
     def _advance(self, states, payload, change):
         """Replay an already accepted immutable delta, never a fresh image."""
         from .powercalc_source_receipts import _composition
@@ -889,6 +999,20 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             if type(payload) is dict and payload.get('chain') == self.root_id:
                 events.append((key, row))
         while events:
+            foreign = [(key, row) for key, row in events
+                       if row['payload'].get('kind') == 'foreign_device_delta'
+                       and row['payload'].get('sequence') == sequence]
+            if foreign:
+                if len(foreign) != 1 or pending is not None:
+                    _fail('chain_graph_invalid')
+                key, row = foreign[0]
+                if key != _event_id(['foreign_device_delta', self.root_id, head]):
+                    _fail('foreign_device_binding_mismatch')
+                states = self._foreign_device_advance(states, row['payload'], head, sequence)
+                events.remove((key, row))
+                head, sequence = row['digest'], sequence + 1
+                self._setup_positions[head] = dict(completed)
+                continue
             intents = [(key, row) for key, row in events
                        if row['payload'].get('kind') in ('registry_intent', 'yaml_intent', 'helper_setup_intent', 'powercalc_energy_intent', 'dashboard_intent')
                        and row['payload'].get('sequence') == sequence]
@@ -1166,7 +1290,10 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
     def verify_initial(self, observations):
         """Read-only preflight before Coordinator creates its journal record."""
         states, head, sequence, completed, pending = self._reconstruct()
-        if sequence or completed or pending is not None:
+        delta = self.store.read(_event_id(['foreign_device_delta', self.root_id, self.root_digest]))
+        pristine_delta = (sequence == 1 and delta is not None and head == delta['digest']
+                          and delta['payload'].get('kind') == 'foreign_device_delta')
+        if (sequence and not pristine_delta) or completed or pending is not None:
             _fail('initial_chain_not_pristine')
         self._observe(observations, states)
         return head
