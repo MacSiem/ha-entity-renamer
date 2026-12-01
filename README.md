@@ -44,7 +44,7 @@ the listed Home Assistant version and dependency configuration.
 | Versions | Tested scope and limits |
 |---|---|
 | Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. A separate mixed test with HomeKit, Utility Meter and Powercalc 1.27.0 preserved earlier and newly recorded history through a reviewed rename and a fresh inverse. |
-| Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history on an instance without Powercalc. Versions and setups with Powercalc require separate verification. |
+| Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history. A separate test with Powercalc 1.27.1 preserved history and ongoing Powercalc readings for an unrelated rename and inverse. Review refused changes to the Powercalc entity and its source when their dependencies could not be verified. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
 | Core 2026.10.4 and 2026.11.1 | Targeted Energy cost continuity checks included transiently unavailable metadata. These checks do not establish the full mixed-flow result on 2026.10.4. |

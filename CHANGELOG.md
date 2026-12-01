@@ -21,6 +21,8 @@
   or coverage of every configuration is guaranteed.
 - Explain why recognized dependencies require manual attention and repeat the
   next step in the result summary after a refusal.
+- On Core 2026.12.0b3 with Powercalc 1.27.1, review can allow an independent
+  rename while refusing a change to an unverified Powercalc dependency.
 - Check earlier and newly recorded data after a reviewed rename and its inverse.
   On Core 2026.11.1, a mixed HomeKit, Utility Meter and Powercalc 1.27.0 test
   preserved history through a rename and a fresh inverse. After terminal
