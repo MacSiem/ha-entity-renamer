@@ -56,6 +56,25 @@ _FIELDS = ('_config', '_template', '_availability_template', '_icon_template',
     '_delay_on_raw', '_delay_off_raw')
 
 
+def _capture_render_fence(native, entity):
+    """Retain b3 render-loop data during the synchronous tracker cutover."""
+    if native.version != '2026.12.0b3':
+        return None
+    _need(entity._writing_render_state is False and type(entity._render_states) is list,
+          'template_binding_render_write_active')
+    return entity._render_states, tuple(entity._render_states)
+
+
+def _check_render_fence(entity, fence):
+    if fence is None:
+        return
+    states, snapshot = fence
+    _need(entity._writing_render_state is False and entity._render_states is states
+          and len(states) == len(snapshot)
+          and all(actual is expected for actual, expected in zip(states, snapshot)),
+          'template_binding_render_history_changed')
+
+
 @dataclass(frozen=True)
 class BindingSourcePair:
     """Internal source-checker output; by itself confers no mutation authority."""
@@ -737,6 +756,8 @@ class NativeTemplateBindingTransport:
                   and all(getattr(entity, k) is v for k, v in row['bindings'].items())
                   and all(slot.template is template for slot, template in row['slots'] + row['declarations'])
                   and all(t.template == row['bodies'][key] for key, t in row['originals'].items()), 'template_binding_live_graph_changed')
+        for row in self.rows:
+            row['render_fence'] = _capture_render_fence(self.runtime.native, row['entity'])
         try:
             for row in self.rows:
                 entity, replacements = row['entity'], row['replacements']
@@ -799,6 +820,8 @@ class NativeTemplateBindingTransport:
                     old_owner.job = new_owner.job
                     new._time_listeners[replacement] = remove
                     del old._time_listeners[template]
+            for row in self.rows:
+                _check_render_fence(row['entity'], row['render_fence'])
             # All authentic setups succeeded. No await, refresh, native handler,
             # scheduler run or entity output write occurs in this cutover.
             for row in self.rows:
