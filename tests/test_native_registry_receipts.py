@@ -514,6 +514,71 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
             await receipts.RegistryReceiptChain.start(f['store'], 'provided-operation-id',
                        f['plan'], f['receipt'], f['digests'])
 
+    async def test_foreign_device_drift_remains_closed_at_durable_boundaries(self):
+        """P2 gap: no unrelated device delta is authenticated by this chain yet.
+
+        Exercise independent add/update/remove before intent and between intent
+        and readback, including a device mutation in the same registry. Reopen
+        must keep the latter outcome unresolved rather than infer success.
+        """
+        def drift(observations, kind):
+            items = list(observations)
+            original = items[1]
+            document = json.loads(original.raw)
+            devices = document['data']['devices']
+            if kind == 'add':
+                devices.append({'id': 'new-foreign-device', 'name_by_user': 'New'})
+            elif kind == 'update':
+                devices[1]['name_by_user'] = 'Changed independently'
+            else:
+                devices.pop(1)
+            items[1] = replace(original, raw=raw(document),
+                identity=(original.identity[0], original.identity[1] + 20, original.identity[2]))
+            return tuple(items)
+
+        for kind in ('add', 'update', 'remove'):
+            with self.subTest(kind=kind, boundary='before_intent'):
+                f = await fixture()
+                ctx = context(f, 0, ['intent', 'pending', 'pending'])
+                with self.assertRaisesRegex(receipts.RegistryReceiptError, 'source_observation_mismatch'):
+                    await f['chain'].begin(ctx, drift(f['observations'], kind))
+                self.assertEqual(len(f['store'].rows), 1)
+                fresh = await reopened(f)
+                with self.assertRaisesRegex(receipts.RegistryReceiptError, 'source_observation_mismatch'):
+                    fresh.verify_initial(drift(f['observations'], kind))
+
+            for index in (0, 2):
+                with self.subTest(kind=kind, boundary='after_intent', registry=index):
+                    f = await fixture()
+                    # Reach the device step through both authenticated predecessors.
+                    observations = f['observations']
+                    for previous in range(index):
+                        phases = ['verified' if i < previous else 'intent' if i == previous
+                                  else 'pending' for i in range(3)]
+                        ctx = context(f, previous, phases)
+                        intent = await f['chain'].begin(ctx, observations)
+                        result, mutation, audit = effect(observations, f['changes'][previous])
+                        await f['chain'].complete(intent, ctx, observations, result,
+                                                  mutation=mutation, audit=audit)
+                        observations = result
+                    phases = ['verified' if i < index else 'intent' if i == index
+                              else 'pending' for i in range(3)]
+                    ctx = context(f, index, phases)
+                    intent = await f['chain'].begin(ctx, observations)
+                    result, mutation, audit = effect(observations, f['changes'][index])
+                    result = drift(result, kind)
+                    if index == 2:
+                        audit = replace(audit, result_sha256=sha(result[1].raw))
+                    count = len(f['store'].rows)
+                    with self.assertRaises((receipts.RegistryReceiptError,
+                                            transition.RegistryTransitionError)):
+                        await f['chain'].complete(intent, ctx, observations, result,
+                                                  mutation=mutation, audit=audit)
+                    self.assertEqual(len(f['store'].rows), count)
+                    fresh = await reopened(f)
+                    with self.assertRaisesRegex(receipts.RegistryReceiptError, 'unknown_unresolved_intent'):
+                        fresh.expected(ctx, result)
+
     async def test_lost_save_ack_poisons_existing_prepared_store_fresh_reads_only(self):
         for lost_at in ('intent', 'receipt'):
             with self.subTest(lost_at=lost_at):
