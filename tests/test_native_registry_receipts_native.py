@@ -161,6 +161,47 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_foreign_device_update_pre_intent(self):
         await self._foreign_device_before_intent('update')
 
+    async def test_restored_placeholder_device_is_not_unrelated(self):
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('Core 11.1 only')
+        f, m = self.f, self.modules
+        rr, nr, prep, tx = (m[name] for name in (
+            'native_registry_receipts', 'native_registry', 'prepared', 'transaction'))
+        device = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+            identifiers={('input_boolean', 'restored-placeholder-device')}, name='Placeholder device')
+        row = f.entity.async_update_entity(f.other.entity_id, device_id=device.id)
+        row.write_unavailable_state(f.hass)
+        state = f.hass.states.get(row.entity_id)
+        self.assertEqual(state.state, 'unavailable')
+        self.assertIs(state.attributes.get('restored'), True)
+        await f.entity._store.async_save(f.entity._data_to_save())
+        await f.device._store.async_save(f.device._data_to_save())
+        await f.hass.async_block_till_done()
+        f.receipt = fixtures.receipt_for(f.root, f.version)
+        baseline = await f.capture()
+        preparations = prep.native_prepared_store(f.hass)
+        await preparations.initialize()
+        ref = await preparations.create_native_inputs('placeholder-inputs', baseline)
+        bridge = nr.NativeRegistryBridge(nr.NativeRegistryIO(f.hass), None)
+        change = await bridge.prepare('entity', f.row.id, {'name': 'Owned name'}, f.guard)
+        digest = await preparations.create('placeholder-change', prep.encode_change(change))
+        step = tx.Step('placeholder-step', 'registry', change.identity, change.before_revision,
+                       change.after_revision, 'placeholder-change')
+        plan = tx.Plan('placeholder-plan', ('registry',), ('registry',), (step,),
+                       'scoped-native-registry-only', ('registry',), ref)
+        store = rr.native_registry_receipt_store(f.hass, preparations)
+        await store.initialize()
+        chain = await rr.RegistryReceiptChain.start(store, 'placeholder-device-drift', plan,
+                                                   f.receipt, {'placeholder-change': digest})
+        f.device.async_update_device(device.id, name='Changed independently')
+        await f.device._store.async_save(f.device._data_to_save())
+        await f.hass.async_block_till_done()
+        with self.assertRaisesRegex(rr.RegistryReceiptError, 'foreign_device_scope_invalid'):
+            await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard)
+        self.assertEqual(chain._reconstruct()[2:], (0, {}, None))
+        self.assertEqual(f.hass.states.get(row.entity_id).attributes.get('restored'), True)
+
     async def test_native_foreign_device_remove_pre_intent(self):
         await self._foreign_device_before_intent('remove')
 
