@@ -123,11 +123,18 @@ def _retry_receipt(baseline, observed):
     return replace(receipt, source_files=sources, source_directories=tuple(directories))
 
 
-async def _retry_pending_review(hass, guard, native, *, receipt=None, baseline=None):
+async def _retry_pending_review(hass, guard, *, retry, settle=None, session=None):
     """Drain the pending native save, then discard the entire attempt."""
     from .native_discovery_inputs import async_observe_discovery_inputs
-    await async_observe_discovery_inputs(hass, guard=guard, settle=True)
+    from .transaction import Refused
+    if retry and (settle is None or not settle.replans):
+        raise Refused('review_native_settle_repeated')
+    observed = await async_observe_discovery_inputs(hass, guard=guard, settle=True)
     guard()
+    if settle is not None:
+        settle.replan(session, observed)
+    if retry:
+        raise Refused('review_native_settle_repeated')
     raise _ReviewRetry()
 
 
@@ -280,17 +287,25 @@ class Runtime:
             device_names = dict(device_names)
         selection = []
         from .native_template_state_yaml import ReviewSourceInvalidated
-        for attempt in range(2):
+        from .review_device_settle import ReviewDeviceSettle, ReplanReviewDeviceSettle
+        settle = ReviewDeviceSettle()
+        strict_retry = False
+        while True:
             try:
                 return await self._native_yaml_prepare_once(hass, mapping, actor_id=actor_id,
                     guard=guard, refresh=refresh, entity_names=entity_names,
-                    device_names=device_names, retry=bool(attempt), selection=selection)
-            except (_ReviewRetry, ReviewSourceInvalidated) as error:
-                if attempt:
+                    device_names=device_names, retry=strict_retry or settle.replans > 0,
+                    selection=selection, settle=settle)
+            except (ReplanReviewDeviceSettle, _ReviewRetry, ReviewSourceInvalidated) as error:
+                if isinstance(error, ReplanReviewDeviceSettle):
+                    pass  # The device-only proof owns its separate bounded replay.
+                elif strict_retry or settle.replans:
                     from .transaction import Refused
                     reason = ('review_source_invalidated_repeated' if isinstance(error, ReviewSourceInvalidated)
                               else 'review_native_settle_repeated')
                     raise Refused(reason) from None
+                else:
+                    strict_retry = True
                 # A new attempt begins only after the abandoned lease is reclaimed.
                 from .native_template_reverse import _authorize
                 from .review_retention import async_reclaim_reviews
@@ -306,7 +321,8 @@ class Runtime:
                     current()
 
     async def _native_yaml_prepare_once(self, hass, mapping, *, actor_id, guard, refresh,
-                                        entity_names=None, device_names=None, retry=False, selection=None):
+                                        entity_names=None, device_names=None, retry=False,
+                                        selection=None, settle=None):
         """Private ordinary mapping -> server-owned immutable retained review.
 
         No mutation endpoint or family readiness is granted by this method.
@@ -333,6 +349,7 @@ class Runtime:
                 selection.append(selected)
             from .native_discovery_inputs import async_observe_discovery_inputs
             native = await async_observe_discovery_inputs(hass, guard=current, settle=True)
+            settle.begin(native)
             from .review_retention import async_reclaim_reviews, review_lease
             import uuid
             retained = {}
@@ -367,7 +384,7 @@ class Runtime:
                 if powercalc_selected:
                     session = await NativeTemplateStateServer.prepare(hass, mapping,
                         guard=current, refresh=refresh, entity_names=entity_names,
-                        device_names=device_names, review_id=prefix, _mixed_powercalc=True, _review_native=native, _review_retry=retry)
+                        device_names=device_names, review_id=prefix, _mixed_powercalc=True, _review_settle=settle, _review_retry=retry)
                 elif hass.config_entries.async_entries('template') and 'powercalc' not in hass.config.components:
                     # YAML dependencies belong to the same ordinary plan. The
                     # legacy one-entry path remains only for no-YAML requests.
@@ -380,17 +397,17 @@ class Runtime:
                     if proposal.patches or not proposal.ready:
                         session = await NativeTemplateStateServer.prepare(hass, mapping,
                             guard=current, refresh=refresh, entity_names=entity_names,
-                            device_names=device_names, review_id=prefix, _review_native=native, _review_retry=retry)
+                            device_names=device_names, review_id=prefix, _review_settle=settle, _review_retry=retry)
                     else:
                         from .native_template_forward import NativeTemplateForward
                         if entity_names or device_names:
                             raise Refused('template_forward_names_unsupported')
                         session = await NativeTemplateForward.prepare(hass, mapping,
-                            guard=current, refresh=refresh, review_id=prefix, _review_native=native, _review_retry=retry)
+                            guard=current, refresh=refresh, review_id=prefix, _review_retry=retry)
                 else:
                     session = await NativeTemplateStateServer.prepare(hass, mapping,
                         guard=current, refresh=refresh, entity_names=entity_names,
-                        device_names=device_names, review_id=prefix, _review_native=native, _review_retry=retry)
+                        device_names=device_names, review_id=prefix, _review_settle=settle, _review_retry=retry)
             except BaseException:
                 # Revocation/uncertain IO can prevent immediate housekeeping.
                 # Its durable lease remains reclaimable at next prepare/setup.
@@ -402,6 +419,7 @@ class Runtime:
                 raise
             try:
                 current()
+                settle.check(session)
                 plan, operation, registry_changes, is_entry, check_session = _review_session_binding(session)
                 count = sum(change.kind == 'entity' for change in registry_changes)
                 devices = sum(change.kind == 'device' for change in registry_changes)
@@ -508,6 +526,8 @@ class Runtime:
                     _on_native_settle=settled.append, _consumer_guard=session._operation_scope)
                 session._scope()
                 if settled:
+                    if not capture.conflicts:
+                        settle.replan(session, settled[0])
                     if retry:
                         raise Refused('review_native_settle_repeated')
                     raise _ReviewRetry()
@@ -563,11 +583,7 @@ class Runtime:
                 from .native_input_baseline import NativeInputWritePending
                 from .native_discovery_inputs import DiscoveryNativeWritePending
                 if isinstance(error, (NativeInputWritePending, DiscoveryNativeWritePending)):
-                    if retry:
-                        raise Refused('review_native_settle_repeated') from None
-                    await _retry_pending_review(hass, session._scope, native,
-                        receipt=getattr(session, 'receipt', None),
-                        baseline=getattr(session, '_review_baseline', None))
+                    await _retry_pending_review(hass, session._scope, retry=retry, settle=settle, session=session)
                 raise
             finally:
                 session.close()

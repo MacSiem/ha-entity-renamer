@@ -238,7 +238,7 @@ class NativeTemplateForward:
 
     @classmethod
     async def prepare(cls, hass, mapping, *, guard, refresh, review_id=None,
-                      _review_native=None, _review_retry=False):
+                      _review_retry=False):
         from . import Runtime
         from homeassistant.core import HomeAssistant
         from .manifest import parse_manifest
@@ -443,9 +443,7 @@ class NativeTemplateForward:
                     if _review_retry:
                         raise Refused('review_native_settle_repeated') from None
                     from . import _retry_pending_review
-                    await _retry_pending_review(hass, scope, _review_native,
-                        receipt=getattr(obj, 'receipt', None),
-                        baseline=getattr(obj, '_review_baseline', None))
+                    await _retry_pending_review(hass, scope, retry=_review_retry)
             finally:
                 obj.failed = True
                 obj.close()
