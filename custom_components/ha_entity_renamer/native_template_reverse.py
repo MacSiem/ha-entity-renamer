@@ -457,7 +457,7 @@ class NativeTemplateReverse:
             if consumers is not None:
                 consumers.physical()
             state.assert_current(self.receipt)
-        await _drained(self.hass.async_add_executor_job, compare)
+        await _drained(instance.async_add_executor_job, compare)
         # Synchronous suffix: no source/auth/history gap introduced after IO.
         self._scope()
         _need(get_instance(self.hass) is instance, 'recorder_replaced')

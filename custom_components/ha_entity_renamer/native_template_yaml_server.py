@@ -732,7 +732,7 @@ class NativeTemplateYAMLServer:
                     _need(check(change.mapping, json.loads(change.recorder_before_json), metadata),
                           'source_metadata_changed')
             physical()
-        await _drained(self.hass.async_add_executor_job, compare)
+        await _drained(instance.async_add_executor_job, compare)
         self._scope()
         _need(get_instance(self.hass) is instance, 'recorder_replaced')
         managers.check()
