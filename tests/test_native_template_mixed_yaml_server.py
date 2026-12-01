@@ -600,6 +600,33 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 actor_id='native-admin', guard=lambda: None, refresh=refresh)
         self.assertFalse(runtime.operation_lock.locked())
 
+    async def test_source_binding_rejects_incomplete_native_observation(self):
+        from dataclasses import replace
+        runtime, mapping, _, _, _ = await self.data()
+        hass = self.f.hass
+        review = await runtime.native_yaml_prepare(hass, mapping, actor_id='native-admin',
+            guard=lambda: None, refresh=lambda: asyncio.sleep(0))
+        plan = runtime.reviews[review['operation_id']].plan
+        baseline, composition = runtime.preparations.resolve_composition(plan.native_inputs)
+        binding = self.module('yaml_source_binding')
+        discovery = self.module('native_discovery_inputs')
+        observe = discovery.async_observe_discovery_inputs
+        for variant in ('missing_device', 'duplicate_entity'):
+            async def altered(*args, **kwargs):
+                original = await observe(*args, **kwargs)
+                files = list(original.files)
+                device = next(i for i, row in enumerate(files) if row.key == 'core.device_registry')
+                if variant == 'missing_device':
+                    files.pop(device)
+                else:
+                    files[device] = files[0]
+                return replace(original, files=tuple(files))
+            with self.subTest(variant=variant), patch.object(discovery, 'async_observe_discovery_inputs', altered):
+                result = await binding.async_bind_original_runtime(hass, baseline.receipt,
+                    composition.evidence, guard=lambda: None)
+            self.assertEqual(result.blockers, ('runtime_source_inputs_changed',))
+            self.assertFalse(result.verified)
+
     async def test_retained_mixed_review_foreign_device_refuses_before_intent(self):
         """An unbound device delta cannot be adopted by a retained Review."""
         from attr import asdict
