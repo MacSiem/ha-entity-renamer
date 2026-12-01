@@ -108,17 +108,84 @@ class NativeRegistryIO:
     def __init__(self, hass):
         from homeassistant.helpers import entity_registry, device_registry
         from homeassistant.const import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
             raise RegistryConflict('unsupported_registry_runtime')
         self.hass = hass
         self.registries = {"entity": entity_registry.async_get(hass),
                            "device": device_registry.async_get(hass)}
+        self._b2_proof = None
+        if __version__ == '2026.12.0b2':
+            self._initialize_b2_proof()
+
+    def _initialize_b2_proof(self):
+        """Qualify only the native registry read/update seam, not migrations."""
+        import homeassistant
+        from pathlib import Path
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        from .native_unload_code_proof import prove_methods
+        pins = {
+            'helpers/device_registry.py': '526e6c3be4b82ba7ee229df51ebe3ea7d521f70cafdbf9a4ed00cfaf42ed3c75',
+            'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
+            'helpers/storage.py': '6033697f1e4b650a2f99597b3a2a31d002a2b02fa761149c142a88b4f1070e2e',
+            'config_entries.py': '7b8886fb2d1f6b18040f24a249cb24a7a97a73d1962055b8f07501d7011e412e',
+        }
+        root = Path(homeassistant.__file__).resolve().parent
+        refs = [(er.EntityRegistry, name) for name in ('async_get', 'async_update_entity', '_data_to_save')]
+        refs += [(dr.DeviceRegistry, name) for name in ('async_get', 'async_update_device', '_data_to_save')]
+        try:
+            for path, digest in pins.items():
+                if hashlib.sha256((root / path).read_bytes()).hexdigest() != digest:
+                    raise ValueError('source_changed')
+            methods, codes = prove_methods(root, pins, refs)
+            self._b2_proof = (refs, methods, codes)
+            self._b2_pins = (root, pins)
+            self._b2_objects = (self.registries['entity']._store, self.registries['device']._store,
+                                self.hass.config_entries, self.hass.config_entries._store)
+            self._check_b2_proof()
+        except (ValueError, AttributeError, OSError, TypeError) as error:
+            raise RegistryConflict('b2_registry_source_unverified') from error
+
+    def _check_b2_proof(self):
+        if self._b2_proof is None:
+            return
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        from homeassistant.config_entries import ConfigEntries, ConfigEntryStore
+        from .native_unload_code_proof import unchanged
+        try:
+            from homeassistant.const import __version__
+            root, pins = self._b2_pins
+            if __version__ != '2026.12.0b2' or any(
+                    hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
+                    for path, digest in pins.items()):
+                raise ValueError('source_changed')
+            entity, device = self.registries['entity'], self.registries['device']
+            if any(actual is not saved for actual, saved in zip(
+                    (entity._store, device._store, self.hass.config_entries,
+                     self.hass.config_entries._store), self._b2_objects, strict=True)):
+                raise ValueError('store_changed')
+            if (type(entity) is not er.EntityRegistry or type(device) is not dr.DeviceRegistry
+                    or er.async_get(self.hass) is not entity or dr.async_get(self.hass) is not device
+                    or type(self.hass.config_entries) is not ConfigEntries
+                    or type(entity._store) is not er.EntityRegistryStore
+                    or type(device._store) is not dr.DeviceRegistryStore
+                    or type(self.hass.config_entries._store) is not ConfigEntryStore):
+                raise ValueError('manager_changed')
+            for store, expected in ((entity._store, ('core.entity_registry', 1, 24)),
+                                    (device._store, ('core.device_registry', 3, 4)),
+                                    (self.hass.config_entries._store, ('core.config_entries', 1, 5))):
+                if (store.key, store.version, store.minor_version) != expected:
+                    raise ValueError('store_schema_changed')
+            unchanged(*self._b2_proof)
+        except (ValueError, AttributeError, TypeError, OSError) as error:
+            raise RegistryConflict('b2_registry_runtime_changed') from error
 
     def running(self):
+        self._check_b2_proof()
         from homeassistant.core import CoreState
         return self.hass.state is CoreState.running
 
     def document(self, kind):
+        self._check_b2_proof()
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
         # Decode native fragments/datetime/set exactly as HA does when saving.
         return json.loads(_orjson_bytes_default_encoder(
@@ -126,6 +193,7 @@ class NativeRegistryIO:
 
     def row(self, kind, identity):
         """Read one native storage row by its immutable registry identity."""
+        self._check_b2_proof()
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
         registry = self.registries[kind]
         if kind == 'entity':
@@ -140,9 +208,11 @@ class NativeRegistryIO:
         return json.loads(_orjson_bytes_default_encoder(entry.as_storage_fragment))
 
     def entity_id_occupied(self, entity_id):
+        self._check_b2_proof()
         return self.registries['entity'].async_get(entity_id) is not None
 
     def pending(self, kind):
+        self._check_b2_proof()
         store = self.registries[kind]._store
         return (store._data is not None or store._write_lock.locked()
                 or store._delay_handle is not None)
@@ -169,6 +239,7 @@ class NativeRegistryIO:
         await self._settle_identities(identities)
 
     def device_memberships(self, devices):
+        self._check_b2_proof()
         memberships = {identity: set() for identity in devices}
         for row in self.registries['entity'].entities.values():
             if row.device_id in memberships:
@@ -190,6 +261,8 @@ class NativeRegistryIO:
         from pathlib import Path
         import homeassistant
         from homeassistant.const import __version__
+        if __version__ == '2026.12.0b2':
+            raise RegistryConflict('native_registry_settle_unqualified')
         from homeassistant.helpers.entity import Entity
         from homeassistant.helpers.entity_platform import EntityPlatform
         from .native_unload_code_proof import prove_methods, unchanged
@@ -294,6 +367,7 @@ class NativeRegistryIO:
         return ""
 
     def mutate(self, prepared, target):
+        self._check_b2_proof()
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
         registry = self.registries[prepared.kind]
         source = prepared.after if target == prepared.before else prepared.before
@@ -378,6 +452,7 @@ class NativeRegistryIO:
         return stamp
 
     async def flush(self, kind):
+        self._check_b2_proof()
         registry = self.registries[kind]
         # Do not queue behind an earlier write with an unguarded stale payload.
         if registry._store._write_lock.locked():
@@ -385,6 +460,7 @@ class NativeRegistryIO:
         await registry._store.async_save(registry._data_to_save())
 
     async def disk(self, kind):
+        self._check_b2_proof()
         from pathlib import Path
         from .lovelace_native import durable_snapshot
         store = self.registries[kind]._store

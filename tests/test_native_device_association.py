@@ -33,5 +33,6 @@ class NativeDeviceAssociationTests(unittest.IsolatedAsyncioTestCase):
         await f.asyncSetUp()
         self.addAsyncCleanup(f.asyncTearDown)
         native = importlib.import_module(fixtures.PACKAGE + '.native_registry')
-        with self.assertRaisesRegex(native.RegistryConflict, 'unsupported_registry_runtime'):
-            native.NativeRegistryIO(f.hass)
+        io = native.NativeRegistryIO(f.hass)
+        with self.assertRaisesRegex(native.RegistryConflict, 'native_registry_settle_unqualified'):
+            await io.settle()
