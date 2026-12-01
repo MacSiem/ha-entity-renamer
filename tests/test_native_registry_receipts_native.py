@@ -57,6 +57,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         operation = 'foreign-device-' + kind
         chain = await rr.RegistryReceiptChain.start(store, operation, plan, f.receipt,
                                                     {'foreign-change': digest})
+        source_device = (next((r for r in io.document('device')['devices'] if r['id'] == foreign.id), None)
+                         if foreign is not None else None)
         if kind == 'add':
             foreign = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                 identifiers={('input_boolean', 'unrelated-fixture')}, name='Unrelated')
@@ -66,7 +68,14 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
             f.device.async_remove_device(foreign.id)
         await f.device._store.async_save(f.device._data_to_save())
         await f.hass.async_block_till_done()
-        self.assertTrue(await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard))
+        try:
+            accepted = await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard)
+        except rr.RegistryReceiptError as error:
+            if kind == 'remove':
+                tombstone = next(r for r in io.document('device')['deleted_devices'] if r['id'] == foreign.id)
+                raise AssertionError((str(error), source_device, tombstone)) from error
+            raise
+        self.assertTrue(accepted)
         foreign_document = io.document('device')
         async def observe(state):
             value = await observation.async_observe_native_inputs(f.hass, f.receipt,
