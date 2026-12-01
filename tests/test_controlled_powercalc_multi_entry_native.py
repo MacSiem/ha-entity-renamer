@@ -68,6 +68,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             for suffix in ('', '_energy'):
                 uid = f'fixture-meter-{i}{suffix}'
                 mapping[names[uid]] = f'sensor.renamed_fixture_{i}{suffix}'
+        homekit_references = tuple(mapping)
+        self.assertEqual(len(homekit_references), 8)
         expected_entries = {entry_id: {**before, 'entity_id': mapping[before['entity_id']],
                             '_power_entity': mapping[before['_power_entity']],
                             '_energy_entity': mapping[before['_energy_entity']]}
@@ -351,7 +353,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                     if browser_ui:
                         stream.write('\nhomekit:\n  name: P4 Synthetic Bridge\n  port: 21198\n'
                             '  ip_address: 192.0.2.1\n  advertise_ip: 192.0.2.1\n'
-                            '  filter:\n    include_entities:\n      - ' + sources[0] + '\n'
+                            '  filter:\n    include_entities:\n' +
+                            ''.join('      - ' + entity_id + '\n' for entity_id in homekit_references) +
                             'utility_meter:\n  p4_meter_a:\n    source: ' + cost_ids[0] +
                             '\n    cycle: weekly\n  p4_meter_b:\n    source: ' + cost_ids[1] +
                             '\n    cycle: weekly\n')
@@ -382,7 +385,27 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                                    if getattr(value, 'entity_id', None) == entity_id]
                         self.assertEqual(len(matches), 1)
                         return matches[0]
-                    original_aid = aid(sources[0])
+                    # Core HomeKit supports these lights, but its sensor resolver
+                    # does not expose power or energy sensors as accessories.
+                    original_aids = {source: aid(source) for source in sources}
+                    async def verify_homekit(moves):
+                        expected = [moves.get(old, old) for old in homekit_references]
+                        loaded = await async_hass_config_yaml(hass)
+                        self.assertEqual(loaded['homekit']['filter']['include_entities'], expected)
+                        await self._flush_documents()
+                        stored = json.loads((self.f.root / '.storage/core.config_entries').read_bytes())
+                        row, = [item for item in stored['data']['entries']
+                                if item['entry_id'] == bridge_entry.entry_id]
+                        self.assertEqual(row['options']['filter']['include_entities'], expected)
+                        native_filter = bridge_entry.runtime_data.homekit._filter.get_filter()
+                        for old, current in zip(homekit_references, expected):
+                            self.assertTrue(native_filter(current), old)
+                            if old != current:
+                                self.assertFalse(native_filter(old), old)
+                        self.assertEqual(_bridge_identity(bridge_entry), bridge_identity)
+                        for old in sources:
+                            self.assertEqual(aid(moves.get(old, old)), original_aids[old])
+                    await verify_homekit({})
                     def utility_meters():
                         rows = {entity._parent_meter: entity for platform in async_get_platforms(hass, 'utility_meter')
                                 for entity in platform.entities.values()
@@ -536,6 +559,18 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         values[cost_id] = (value, state.attributes.get('unit_of_measurement'))
                     return meters, values
                 meter_before, cost_before = capture_costs({})
+                async def verify_utility_pulse(moves):
+                    before, _ = capture_costs(moves)
+                    for _ in range(5):
+                        await pulse()
+                        await asyncio.sleep(1)
+                        after, _ = capture_costs(moves)
+                        if all(Decimal(str(after[name][1])) > Decimal(str(before[name][1]))
+                               for name in before):
+                            break
+                    for name in before:
+                        self.assertGreater(Decimal(str(after[name][1])), Decimal(str(before[name][1])), name)
+                    await verify_history()
                 evidence['utility_baseline'] = {name: str(row[1]) for name, row in meter_before.items()}
                 evidence['cost_baseline'] = {name: str(row[0]) for name, row in cost_before.items()}
                 save()
@@ -695,8 +730,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         self.assertIsNotNone(state)
                         self.assertEqual((Decimal(state.state), state.attributes.get('unit_of_measurement')),
                                          cost_before[cost_ids[index]])
-                    self.assertEqual((_bridge_identity(bridge_entry), aid(mapping[sources[0]])),
-                                     (bridge_identity, original_aid))
+                    await verify_homekit(mapping)
                 if hasattr(self, 'boot_automation'):
                     self.assertEqual(len(self.boot_actions), 1, 'forward reload must not synthesize a boot')
             verify_seam(0, mapping)
@@ -711,6 +745,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await pulse()
             self.assertTrue(all(Decimal(counter_values(inventory())[uid][0]) > Decimal(initial[uid][0])
                                 for uid in ('fixture-group-a_energy', 'fixture-group-b_energy')))
+            if browser_ui:
+                await verify_utility_pulse(mapping)
             await baseline()
             if browser_ui:
                 meter_before, cost_before = capture_costs(mapping)
@@ -775,8 +811,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                         self.assertIsNotNone(state)
                         self.assertEqual((Decimal(state.state), state.attributes.get('unit_of_measurement')),
                                          cost_before[cost_ids[index]])
-                    self.assertEqual((_bridge_identity(bridge_entry), aid(sources[0])),
-                                     (bridge_identity, original_aid))
+                    await verify_homekit({})
                     self.assertEqual((self.f.root / 'configuration.yaml').read_bytes(), external_config_before)
                 if hasattr(self, 'boot_automation'):
                     self.assertEqual(len(self.boot_actions), 1, 'inverse reload must not synthesize a boot')
@@ -789,6 +824,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await pulse()
             self.assertTrue(all(Decimal(counter_values(inventory())[uid][0]) > Decimal(initial[uid][0])
                                 for uid in ('fixture-group-a_energy', 'fixture-group-b_energy')))
+            if browser_ui:
+                await verify_utility_pulse({})
             native_dummy_mdns(hass, homekit_entry=bridge_entry if browser_ui else None)
         finally:
             # Preserve coroutine locations before fixture teardown when UI
