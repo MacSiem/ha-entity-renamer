@@ -603,8 +603,19 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_retained_mixed_review_foreign_device_refuses_before_intent(self):
         """An unbound device delta cannot be adopted by a retained Review."""
         from attr import asdict
+        from homeassistant.config_entries import ConfigEntry
+        from types import MappingProxyType
         runtime, mapping, _, _, _ = await self.data()
         hass, root = self.f.hass, self.f.root
+        entry = ConfigEntry(version=1, minor_version=1, domain='input_boolean',
+            title='Independent review-gap device', source='user', unique_id='mixed-review-gap-device',
+            data={}, options={}, discovery_keys=MappingProxyType({}), subentries_data=[])
+        hass.config_entries._entries[entry.entry_id] = entry
+        await hass.config_entries._store.async_save(hass.config_entries._data_to_save())
+        foreign_device = self.f.device.async_get_or_create(config_entry_id=entry.entry_id,
+            identifiers={('input_boolean', 'review-gap-unrelated')}, name='Before review')
+        await self.f.device._store.async_save(self.f.device._data_to_save())
+        await hass.async_block_till_done()
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
         review = await runtime.native_yaml_prepare(hass, mapping, actor_id='native-admin',
@@ -612,8 +623,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         protected = {path: (root / path).read_bytes() for path in (
             'configuration.yaml', 'template.yaml', 'mixed_automations.yaml', 'mixed_scripts.yaml')}
         before_registry = {key: asdict(row) for key, row in self.f.entity.entities.items()}
-        foreign_device = self.f.device.async_get_or_create(
-            identifiers={('input_boolean', 'review-gap-unrelated')}, name='Foreign after review')
+        self.f.device.async_update_device(foreign_device.id, name='Foreign after review')
         await self.f.device._store.async_save(self.f.device._data_to_save())
         await hass.async_block_till_done()
         with self.assertRaisesRegex(self.module('transaction').Refused,
