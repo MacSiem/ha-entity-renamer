@@ -662,6 +662,35 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
         fresh.expected(context(f, 0, ['verified', 'pending', 'pending']), after)
         self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
 
+    async def test_active_foreign_device_confounds_remain_unknown(self):
+        for kind in ('selected', 'unknown', 'member', 'config'):
+            with self.subTest(kind=kind):
+                f = await fixture(version='2026.11.1')
+                ctx = context(f, 0, ['intent', 'pending', 'pending'])
+                before = f['observations']
+                intent = await f['chain'].begin(ctx, before)
+                changed, mutation, audit = effect(before, f['changes'][0])
+                items = list(changed)
+                index = 2 if kind == 'config' else 1
+                document = json.loads(items[index].raw)
+                if kind == 'selected':
+                    document['data']['devices'][0]['name_by_user'] = 'Changed'
+                elif kind == 'unknown':
+                    document['data']['devices'][1]['unknown_field'] = 'Changed'
+                elif kind == 'member':
+                    document['data']['devices'][1]['via_device_id'] = 'device'
+                else:
+                    document['data']['entries'][0]['title'] = 'Changed'
+                items[index] = replace(items[index], raw=raw(document),
+                    identity=(items[index].identity[0], items[index].identity[1] + 20,
+                              items[index].identity[2]))
+                after = tuple(items)
+                with self.assertRaises((receipts.RegistryReceiptError, transition.RegistryTransitionError)):
+                    await f['chain'].complete(intent, ctx, before, after, mutation=mutation, audit=audit)
+                fresh = await reopened(f)
+                with self.assertRaisesRegex(receipts.RegistryReceiptError, 'unknown_unresolved_intent'):
+                    fresh.expected(ctx, after)
+
     async def test_foreign_device_between_completed_and_later_intent(self):
         from unittest.mock import patch
         observation_module = importlib.import_module(PACKAGE + '.native_input_observation')
