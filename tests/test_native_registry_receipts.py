@@ -662,6 +662,31 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
         fresh.expected(context(f, 0, ['verified', 'pending', 'pending']), after)
         self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
 
+    async def test_active_device_effect_with_foreign_device_update_replays(self):
+        f = await fixture(version='2026.11.1')
+        items = f['observations']
+        for index in (0, 1):
+            phases = ['verified' if i < index else 'intent' if i == index else 'pending'
+                      for i in range(3)]
+            ctx = context(f, index, phases)
+            intent = await f['chain'].begin(ctx, items)
+            after, mutation, audit = effect(items, f['changes'][index])
+            await f['chain'].complete(intent, ctx, items, after, mutation=mutation, audit=audit)
+            items = after
+        ctx = context(f, 2, ['verified', 'verified', 'intent'])
+        intent = await f['chain'].begin(ctx, items)
+        changed, mutation, audit = effect(items, f['changes'][2])
+        result = list(changed)
+        document = json.loads(result[1].raw)
+        document['data']['devices'][1]['name_by_user'] = 'Independent'
+        result[1] = replace(result[1], raw=raw(document))
+        after = tuple(result)
+        audit = replace(audit, result_sha256=sha(after[1].raw))
+        await f['chain'].complete(intent, ctx, items, after, mutation=mutation, audit=audit)
+        fresh = await reopened(f)
+        fresh.expected(context(f, 2, ['verified', 'verified', 'verified']), after)
+        self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
+
     async def test_active_foreign_device_confounds_remain_unknown(self):
         for kind in ('selected', 'unknown', 'member', 'config'):
             with self.subTest(kind=kind):

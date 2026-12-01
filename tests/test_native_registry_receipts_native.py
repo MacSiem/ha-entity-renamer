@@ -25,7 +25,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                                     'native_registry_transition', 'native_input_observation',
                                     'prepared', 'journal', 'transaction')}
 
-    async def _foreign_device_before_intent(self, kind):
+    async def _foreign_device_before_intent(self, kind, *, owned_device=False,
+                                            foreign_direction='forward', after_native=False):
         from homeassistant.const import __version__
         if __version__ != '2026.11.1':
             self.skipTest('Core 11.1 only')
@@ -48,7 +49,10 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         native_ref = await preparations.create_native_inputs('foreign-inputs', captured)
         io = nr.NativeRegistryIO(f.hass)
         bridge = nr.NativeRegistryBridge(io, None)
-        change = await bridge.prepare('entity', f.row.id, {'name': 'Changed'}, f.guard)
+        change = await bridge.prepare(
+            'device' if owned_device else 'entity',
+            f.native_device.id if owned_device else f.row.id,
+            {'name_by_user': 'Changed'} if owned_device else {'name': 'Changed'}, f.guard)
         digest = await preparations.create('foreign-change', prep.encode_change(change))
         step = tx.Step('foreign-step', 'registry', change.identity, change.before_revision,
                        change.after_revision, 'foreign-change')
@@ -97,22 +101,30 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
             before = await observe(accepted)
             intent = await chain.begin(context, before)
             target = change.after if direction == 'forward' else change.before
-            if active and direction == 'forward':
+            if active and direction == foreign_direction and not after_native:
                 await change_foreign()
                 foreign_document = io.document('device')
             stamp = io.mutate(change, target)
+            if active and direction == foreign_direction and after_native:
+                await change_foreign()
+                foreign_document = io.document('device')
             await io.settle(change)
             await io.flush(change.kind)
             after = await observe(accepted)
             transition = m['native_registry_transition']
             audit = transition.NativeRegistryEffectAudit(change.kind, change.identity,
                 'forward' if direction == 'forward' else 'reverse',
-                fixtures.digest(before[0].raw), fixtures.digest(after[0].raw),
+                fixtures.digest(before[1 if owned_device else 0].raw),
+                fixtures.digest(after[1 if owned_device else 0].raw),
                 transition.prepared_registry_digest(change),
                 json.loads(stamp.before_json).get('modified_at'),
                 json.loads(stamp.after_json).get('modified_at'))
             await chain.complete(intent, context, before, after, mutation=stamp, audit=audit)
-            self.assertEqual(io.document('device'), foreign_document)
+            if owned_device:
+                self.assertEqual(io.document('device'), json.loads(after[1].raw)['data'])
+                foreign_document = io.document('device')
+            else:
+                self.assertEqual(io.document('device'), foreign_document)
         fresh_preparations = prep.native_prepared_store(f.hass)
         await fresh_preparations.initialize()
         fresh_store = rr.native_registry_receipt_store(f.hass, fresh_preparations)
@@ -138,6 +150,19 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_active_foreign_device_remove(self):
         await self._foreign_device_before_intent('active_remove')
+
+    async def test_owned_device_active_foreign_update(self):
+        await self._foreign_device_before_intent('active_update', owned_device=True)
+
+    async def test_owned_device_active_foreign_changes_forward_and_reverse(self):
+        for kind in ('add', 'update', 'remove'):
+            for direction in ('forward', 'rollback'):
+                for after_native in (False, True):
+                    with self.subTest(kind=kind, direction=direction, after_native=after_native):
+                        # Every case gets its own fresh native registry and Stores.
+                        await self.asyncSetUp()
+                        await self._foreign_device_before_intent('active_' + kind,
+                            owned_device=True, foreign_direction=direction, after_native=after_native)
 
     async def test_native_index_rows_match_storage_and_refuse_drift(self):
         f, nr = self.f, self.modules['native_registry']

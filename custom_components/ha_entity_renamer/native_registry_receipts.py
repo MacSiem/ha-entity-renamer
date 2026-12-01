@@ -715,7 +715,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 and all(step.adapter == 'registry' for step in self.plan.steps)
                 and type(payload) is dict and payload.get('composition') is None)
 
-    def _foreign_device_advance(self, states, payload, head, sequence):
+    def _foreign_device_advance(self, states, payload, head, sequence, *, owned=None):
         """Replay a single pre-intent, independently observed device image."""
         from .native_input_baseline import _envelope
         from .native_discovery_inputs import DiscoveryNativeFile, DiscoveryNativeInputs
@@ -748,7 +748,20 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         # Child rows never change in this scope. Device removal in Core 11.1
         # appends a tombstone; preserve every existing tombstone and verify the
         # exact native projection of each newly removed device below.
-        before_data, after_data = old['document']['data'], document['data']
+        comparison = document
+        if owned is not None:
+            if type(owned) is not NativeRegistryMutation or owned.kind != 'device':
+                _fail('foreign_device_scope_invalid')
+            # Semantic comparison only; the raw observation and identity remain
+            # the real native image throughout persistence and reconstruction.
+            comparison = deepcopy(document)
+            before_rows, before_index = self._row(old['document'], 'device', owned.identity)
+            rows, index = self._row(comparison, 'device', owned.identity)
+            if (_json(before_rows[before_index]) != _json(_loads(owned.before_json.encode()))
+                    or _json(rows[index]) != _json(_loads(owned.after_json.encode()))):
+                _fail('mutation_observation_mismatch')
+            rows[index] = deepcopy(before_rows[before_index])
+        before_data, after_data = old['document']['data'], comparison['data']
         if _json(before_data['child_devices']) != _json(after_data['child_devices']):
             _fail('foreign_device_scope_invalid')
         old_deleted, new_deleted = before_data['deleted_devices'], after_data['deleted_devices']
@@ -793,13 +806,26 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             return DiscoveryNativeInputs(self.version, self.original_receipt.config_root, tuple(files))
         updated = deepcopy(states)
         updated[KEYS[1]] = {'document': document, 'sha256': _sha(raw), 'identity': identity}
+        comparison_states = deepcopy(updated)
+        comparison_states[KEYS[1]]['document'] = comparison
         try:
-            unrelated = _unrelated_device_change(image(states), image(updated), set(), protected)
+            unrelated = _unrelated_device_change(image(states), image(comparison_states), set(), protected)
         except (Refused, KeyError, TypeError, ValueError):
             _fail('foreign_device_scope_invalid')
         if not unrelated:
             _fail('foreign_device_scope_invalid')
         return updated
+
+    def _device_has_foreign_rows(self, states, result_states, mutation):
+        source = states[KEYS[1]]['document']
+        projected = deepcopy(result_states[KEYS[1]]['document'])
+        source_rows, source_index = self._row(source, 'device', mutation.identity)
+        rows, index = self._row(projected, 'device', mutation.identity)
+        if (_json(source_rows[source_index]) != _json(_loads(mutation.before_json.encode()))
+                or _json(rows[index]) != _json(_loads(mutation.after_json.encode()))):
+            _fail('mutation_observation_mismatch')
+        rows[index] = deepcopy(source_rows[source_index])
+        return _json(source) != _json(projected)
 
     async def accept_foreign_device_before_first_intent(self, hass, *, guard, context=None):
         """Record one independently observed delta; registry-only Core 11.1.
@@ -872,14 +898,19 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         if type(change) in (PreparedHelper, PreparedPowercalcGroupMetadata):
             return self._advance_config(states, payload, change)
         foreign = payload.get('foreign_device_delta')
+        same_store = foreign is not None and change.kind == 'device'
         if foreign is not None:
-            if (change.kind != 'entity' or payload.get('binding', {}).get('direction') != 'forward'
+            if (change.kind not in ('entity', 'device')
+                    or (change.kind == 'entity' and payload.get('binding', {}).get('direction') != 'forward')
                     or not self._foreign_device_eligible()):
                 _fail('foreign_device_scope_invalid')
-            states = self._foreign_device_advance(states, foreign, payload['source_chain'], payload['sequence'])
+            foreign_states = self._foreign_device_advance(states, foreign, payload['source_chain'],
+                payload['sequence'], owned=NativeRegistryMutation(**payload['mutation']) if same_store else None)
+            if not same_store:
+                states = foreign_states
         key = 'core.' + change.kind + '_registry'
-        result = deepcopy(states)
-        rows, index = self._row(result[key]['document'], change.kind, change.identity)
+        semantic = deepcopy(states)
+        rows, index = self._row(semantic[key]['document'], change.kind, change.identity)
         if payload['source_index'] != index or type(payload['source_index']) is not int:
             _fail('native_order_mismatch')
         stamp = payload['mutation']
@@ -891,8 +922,10 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         rows[index] = after
         if change.kind == 'entity' and before['entity_id'] != after['entity_id']:
             rows.append(rows.pop(index))
-        actual_index = next(i for i, row in enumerate(rows) if row.get('id') == change.identity)
-        if payload['result_index'] != actual_index or type(payload['result_index']) is not int:
+        result = foreign_states if same_store else semantic
+        result_rows, actual_index = self._row(result[key]['document'], change.kind, change.identity)
+        if (_json(result_rows[actual_index]) != _json(after)
+                or payload['result_index'] != actual_index or type(payload['result_index']) is not int):
             _fail('native_order_mismatch')
         observed = payload['result']
         audit = payload['audit']
@@ -908,7 +941,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         # canonical bytes validate reconstructed content only; actual physical
         # raw hashes above remain independently bound and checked by _observe.
         source_content = _json(states[key]['document'])
-        result_content = _json(result[key]['document'])
+        result_content = _json(semantic[key]['document'])
         content_audit = NativeRegistryEffectAudit(change.kind, change.identity,
             'forward' if binding['direction'] == 'forward' else 'reverse',
             _sha(source_content), _sha(result_content), prepared_registry_digest(change),
@@ -1489,18 +1522,20 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                                       'identity': list(obs.identity)}
         self._observe(after, result_states)  # Strict identity shape, including bool rejection.
         foreign = None
-        if (kind == 'entity' and binding['direction'] == 'forward'
+        if ((kind == 'entity' and binding['direction'] == 'forward' or kind == 'device')
                 and self._foreign_device_eligible() and not any((placeholder_stamp,
                     escrow_root_reference, powercalc_source_effect, powercalc_group_effect,
                     controlled_powercalc_handoff))
-                and result_states[KEYS[1]] != states[KEYS[1]]):
+                and result_states[KEYS[1]] != states[KEYS[1]]
+                and (kind != 'device' or self._device_has_foreign_rows(states, result_states, mutation))):
             device = after[1]
             foreign = {'kind': 'foreign_device_delta', 'schema': 1, 'chain': self.root_id,
                        'operation_id': self.operation_id, 'fingerprint': self.plan.fingerprint,
                        'source_chain': head, 'sequence': sequence, 'source': self._summary(states),
                        'raw': base64.b64encode(device.raw).decode('ascii'),
                        'identity': list(device.identity)}
-            foreign_states = self._foreign_device_advance(states, foreign, head, sequence)
+            foreign_states = self._foreign_device_advance(states, foreign, head, sequence,
+                owned=mutation if kind == 'device' else None)
         else:
             foreign_states = states
         for obs in after:
@@ -1521,9 +1556,23 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                             and powercalc_group_effect.change == change
                             and powercalc_group_effect.mutation is mutation
                             and powercalc_group_effect.stage == 'recorded')
-            validate_registry_transition(source, result, change, version=self.version,
-                                         direction=direction, native_effect_audit=audit,
-                                         powercalc_group_effect=group_effect)
+            if foreign is not None and kind == 'device':
+                if audit.source_sha256 != _sha(source) or audit.result_sha256 != _sha(result):
+                    _fail('audit_binding_mismatch')
+                projected = deepcopy(states[key]['document'])
+                rows, index = self._row(projected, 'device', identity)
+                rows[index] = _loads(mutation.after_json.encode())
+                semantic_source, semantic_result = _json(states[key]['document']), _json(projected)
+                semantic_audit = NativeRegistryEffectAudit(audit.kind, audit.identity, audit.direction,
+                    _sha(semantic_source), _sha(semantic_result), audit.prepared_sha256,
+                    audit.modified_at_before, audit.modified_at_after)
+                validate_registry_transition(semantic_source, semantic_result, change,
+                    version=self.version, direction=direction, native_effect_audit=semantic_audit,
+                    powercalc_group_effect=group_effect)
+            else:
+                validate_registry_transition(source, result, change, version=self.version,
+                                             direction=direction, native_effect_audit=audit,
+                                             powercalc_group_effect=group_effect)
         for document, stamp in ((states[key]['document'], mutation.before_json),
                                 (result_states[key]['document'], mutation.after_json)):
             rows, index = self._row(document, kind, identity)
