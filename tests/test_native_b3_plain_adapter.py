@@ -1,19 +1,21 @@
 """Private b3 constructor proof; no public server or effect authority."""
 import json
+import importlib
 from dataclasses import replace
 from unittest.mock import patch
 import unittest
-import test_native_template_yaml_server as server
+import test_native_template_consumers as fixture
 
 
-@unittest.skipUnless(server.activation.fixture.fixtures.HAS_HA, 'actual pinned HA required')
+@unittest.skipUnless(fixture.fixture.fixtures.HAS_HA, 'actual pinned HA required')
 class B3PlainAdapterTests(unittest.IsolatedAsyncioTestCase):
-    with_yaml = True
-    asyncSetUp = server.NativeTemplateYAMLServerTests.asyncSetUp
-    _before_start = server.NativeTemplateYAMLServerTests._before_start
-    _flush_documents = server.NativeTemplateYAMLServerTests._flush_documents
-    prepare = server.NativeTemplateYAMLServerTests.prepare
-    module = server.NativeTemplateYAMLServerTests.module
+    asyncSetUp = fixture.NativeTemplateConsumerTests.asyncSetUp
+    _before_start = fixture.NativeTemplateConsumerTests._before_start
+    _flush_documents = fixture.NativeTemplateConsumerTests._flush_documents
+    prepare = fixture.NativeTemplateConsumerTests.prepare
+
+    def module(self, name):
+        return importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.' + name)
 
     async def test_native_constructors_and_scope(self):
         from homeassistant.const import __version__
