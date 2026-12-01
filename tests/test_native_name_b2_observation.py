@@ -1,4 +1,5 @@
 """Native name observation on isolated Core 11.1 and b2 stores."""
+from dataclasses import replace
 import importlib
 import json
 import unittest
@@ -24,7 +25,7 @@ class NativeNameObservationTests(unittest.IsolatedAsyncioTestCase):
         after = dict(before, name_by_user='Reviewed name')
         change = nr.PreparedRegistryChange('device', f.native_device.id, json.dumps(before), json.dumps(after))
         observer = names.NativeNameObserver(io)
-        change.runtime_before_json = observer.capture(change)
+        change = replace(change, runtime_before_json=observer.capture(change))
         self.assertTrue(observer.verify(change, before))
         # Unrelated selected-device-external row is outside this observation.
         other = f.entity.async_get_or_create('sensor', 'input_boolean', 'unrelated-name-observation', config_entry=f.entry)
