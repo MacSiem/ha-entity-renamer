@@ -177,6 +177,30 @@ automation:
         self.assertEqual(result.blockers, ('native_input_limit',))
         self.assertFalse(result.verified)
 
+    async def test_incomplete_or_duplicate_native_observation_cannot_bind_original(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        receipt, evidence = await self.prepare()
+        package = fixture.fixtures.PACKAGE
+        binding = importlib.import_module(package + '.yaml_source_binding')
+        discovery = importlib.import_module(package + '.native_discovery_inputs')
+        observe = discovery.async_observe_discovery_inputs
+        for variant in ('missing_device', 'duplicate_entity'):
+            async def altered(*args, **kwargs):
+                original = await observe(*args, **kwargs)
+                files = list(original.files)
+                device = next(i for i, row in enumerate(files) if row.key == 'core.device_registry')
+                if variant == 'missing_device':
+                    files.pop(device)
+                else:
+                    files[device] = files[0]
+                return replace(original, files=tuple(files))
+            with self.subTest(variant=variant), patch.object(discovery, 'async_observe_discovery_inputs', altered):
+                result = await binding.async_bind_original_runtime(self.f.hass, receipt, evidence,
+                                                                  guard=lambda: None)
+            self.assertEqual(result.blockers, ('runtime_source_inputs_changed',))
+            self.assertFalse(result.verified)
+
     async def test_late_source_edit_and_revoked_guard_do_not_rebase_evidence(self):
         receipt, evidence = await self.prepare()
         binding = importlib.import_module(fixture.fixtures.PACKAGE + '.yaml_source_binding')
