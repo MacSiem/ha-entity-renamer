@@ -23,6 +23,18 @@ def _core11_name_rewrite_unchanged(row, change, strip):
                == row.original_name_unprefixed for image in (change.before, change.after))
 
 
+def _device_has_config_entry(device, entry_id):
+    """Use Core's singular association while preserving composite membership."""
+    from homeassistant.const import __version__
+    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+        # A restored composite is a native, synthesized union of split devices.
+        # Its public compatibility property still exposes every association.
+        if device.is_composite_device:
+            return entry_id in device.config_entries
+        return device.config_entry_id == entry_id
+    return entry_id in device.config_entries
+
+
 def _selected_rows(io, kind, identities):
     """Read only the native storage fragments required by this observation."""
     reader = getattr(io, 'row', None)
@@ -120,7 +132,7 @@ class NativeNameObserver:
             device = dr.async_get(self.hass).async_get(row.device_id)
             require(not active and state is not None and entry is not None
                     and entry['state'] == 'loaded' and device is not None
-                    and row.config_entry_id in device.config_entries,
+                    and _device_has_config_entry(device, row.config_entry_id),
                     'readd_restored_device_unverified')
             return
         require(entity is not None, 'readd_device_runtime_missing')
@@ -141,7 +153,7 @@ class NativeNameObserver:
         found = registry.async_get_device(identifiers=identifiers, connections=connections)
         require(device is not None and found is device
                 and identifiers <= device.identifiers and connections <= device.connections
-                and entry.entry_id in device.config_entries,
+                and _device_has_config_entry(device, entry.entry_id),
                 'readd_device_identity_changed')
         for key in set(info) - {'identifiers', 'connections'}:
             require(hasattr(device, key) and getattr(device, key) == info[key],
@@ -159,7 +171,7 @@ class NativeNameObserver:
         """Check the exact Core 11 write_unavailable_state projection first."""
         from homeassistant.helpers import device_registry as dr, entity_registry as er
         device = dr.async_get(self.hass).async_get(row.device_id) if row.device_id else None
-        require(device is not None and row.config_entry_id in device.config_entries,
+        require(device is not None and _device_has_config_entry(device, row.config_entry_id),
                 'name_restored_device_unverified')
         attrs = {'restored': True}
         if row.capabilities is not None:
