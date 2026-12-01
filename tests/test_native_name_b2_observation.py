@@ -46,3 +46,46 @@ class NativeNameObservationTests(unittest.IsolatedAsyncioTestCase):
         with patch('homeassistant.const.__version__', '2026.12.0b3'):
             with self.assertRaises(ValueError):
                 observer.capture(change)
+
+
+@unittest.skipUnless(fixtures.HAS_HA, 'native Home Assistant required')
+class NativeActiveNameObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_active_entity_name_forward_and_inverse(self):
+        from homeassistant.const import __version__
+        from homeassistant.components.sensor import SensorEntity
+        from homeassistant.helpers.entity_component import DATA_INSTANCES
+        from homeassistant.setup import async_setup_component
+        import test_native_helper_quiescence as setup
+        if __version__ not in ('2026.11.1', '2026.12.0b2'):
+            self.skipTest('paired Core versions')
+        f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_write_setup')
+        await f.asyncSetUp()
+        self.addAsyncCleanup(f.doAsyncCleanups)
+        hass = f.f.hass
+        self.assertTrue(await async_setup_component(hass, 'sensor', {'sensor': []}))
+
+        class Source(SensorEntity):
+            _attr_should_poll = False
+            _attr_unique_id = 'native-name-observer-b2'
+            _attr_name = 'Native source'
+            _attr_native_value = 7
+
+        source = Source()
+        await hass.data[DATA_INSTANCES]['sensor'].async_add_entities([source])
+        nr = f.modules['native_registry']
+        names = importlib.import_module(fixtures.PACKAGE + '.native_name_observers')
+        io = nr.NativeRegistryIO(hass)
+        before = io.row('entity', source.registry_entry.id)
+        after = dict(before, name='Reviewed native name')
+        change = nr.PreparedRegistryChange('entity', before['id'], json.dumps(before), json.dumps(after))
+        observer = names.NativeNameObserver(io)
+        change = replace(change, runtime_before_json=observer.capture(change))
+        self.assertTrue(observer.verify(change, before))
+        io.mutate(change, after)
+        await io.settle(change)
+        self.assertTrue(observer.verify(change, after))
+        self.assertEqual(hass.states.get(source.entity_id).attributes['friendly_name'], 'Reviewed native name')
+        io.mutate(change, before)
+        await io.settle(change)
+        self.assertTrue(observer.verify(change, before))
+        self.assertEqual(hass.states.get(source.entity_id).attributes['friendly_name'], 'Native source')
