@@ -25,12 +25,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import EntityComponent
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.db_schema import StatisticsMeta, StatisticsShortTerm
+from homeassistant.components.recorder.db_schema import StatisticsMeta, StatisticsShortTerm, Statistics, StatesMeta, States
 from homeassistant.components.recorder.util import session_scope
 from sqlalchemy import select
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--late-statistics-birth', action='store_true')
+parser.add_argument('--history-continuity', action='store_true')
 ARGS = parser.parse_args()
 SOURCE = {}
 LATE_EVIDENCE = {}
@@ -93,6 +94,7 @@ def bind_source_copy():
         json.dumps(actual, sort_keys=True).encode()).hexdigest()
     if (actual != manifest['component'] or SOURCE['worker_sha256'] != manifest['worker_sha256']
             or manifest['mode'] != ('late_statistics_birth' if ARGS.late_statistics_birth
+                                    else 'history_continuity' if ARGS.history_continuity
                                     else 'existing_statistics')):
         raise HarnessUnknown('copied_source_manifest_mismatch')
 
@@ -230,6 +232,86 @@ async def late_statistics_birth(hass, recorder, guard, io, bridge, meter, old, n
            metadata_identity_preserved=True, full_test='passed')
 
 
+def read_history(recorder, entity_id):
+    """Independent, read-only physical Recorder rows and their metadata."""
+    def serialize(row):
+        return {c.name: (v.isoformat() if isinstance(v := getattr(row, c.name), datetime) else v)
+                for c in row.__table__.columns}
+    with session_scope(session=recorder.get_session(), read_only=True) as session:
+        state_meta = session.execute(select(StatesMeta).where(
+            StatesMeta.entity_id == entity_id)).scalar_one_or_none()
+        stat_meta = session.execute(select(StatisticsMeta).where(
+            StatisticsMeta.statistic_id == entity_id)).scalar_one_or_none()
+        def rows(model, meta_id):
+            if meta_id is None:
+                return []
+            return [serialize(row) for row in session.execute(
+                select(model).where(model.metadata_id == meta_id).order_by(model.id)).scalars()]
+        return {'state_meta': serialize(state_meta) if state_meta else None,
+                'stat_meta': serialize(stat_meta) if stat_meta else None,
+                'states': rows(States, state_meta.metadata_id if state_meta else None),
+                'short': rows(StatisticsShortTerm, stat_meta.id if stat_meta else None),
+                'long': rows(Statistics, stat_meta.id if stat_meta else None)}
+
+
+def assert_migrated(before, after, entity_id):
+    assert after['state_meta'] == dict(before['state_meta'], entity_id=entity_id)
+    assert after['stat_meta'] == dict(before['stat_meta'], statistic_id=entity_id)
+    for key in ('states', 'short', 'long'):
+        assert after[key][:len(before[key])] == before[key], key
+
+
+async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new, mapping):
+    from homeassistant.const import __version__
+    LATE_EVIDENCE.update(mode='history_continuity', native_version=__version__,
+                         old_id=old, new_id=new, live_config_access=False)
+    async def read(entity_id):
+        await guard.snapshot(mapping)
+        return await recorder.async_add_executor_job(read_history, recorder, entity_id)
+    async def wait_long(entity_id, previous_count, stage):
+        report(stage, full_test='PENDING')
+        deadline = time.monotonic() + 3900
+        while time.monotonic() < deadline:
+            data = await read(entity_id)
+            if len(data['long']) > previous_count:
+                return data
+            await asyncio.sleep(10)
+        raise HarnessUnknown('natural_hourly_statistics_not_observed')
+    before = await wait_long(old, 0, 'waiting_historical_hour')
+    assert before['state_meta'] and before['stat_meta'] and before['short'] and before['long']
+    assert any(row['state'] == '42' for row in before['states'])
+    assert before['long'][-1]['state'] == 42
+    LATE_EVIDENCE['baseline'] = before
+    registry = er.async_get(hass)
+    entry = registry.async_get(old)
+    await io.flush('entity')
+    prepared = await bridge.prepare('entity', entry.id, {'entity_id': new}, lambda: None)
+    await bridge.apply(prepared, lambda: None)
+    assert (await bridge.inspect(prepared)).position == 'after'
+    assert meter.entity_id == new and registry.async_get(new).id == entry.id
+    moved = await read(new)
+    assert_migrated(before, moved, new)
+    assert (await read(old)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
+    meter._attr_native_value = 45
+    meter.async_write_ha_state()
+    updated = await wait_long(new, len(moved['long']), 'waiting_new_hour')
+    assert_migrated(before, updated, new)
+    assert any(row['state'] == '45' for row in updated['states'][len(before['states']):])
+    assert updated['long'][-1]['state'] == 45
+    assert abs(updated['long'][-1]['sum'] - before['long'][-1]['sum'] - 3) < 1e-8
+    LATE_EVIDENCE.update(after_forward=updated, stage='reverse')
+    report('reversing', full_test='PENDING')
+    await bridge.compensate(prepared, lambda: None)
+    assert (await bridge.inspect(prepared)).position == 'before'
+    restored = await read(old)
+    assert_migrated(updated, restored, old)
+    assert (await read(new)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
+    assert meter.entity_id == old and registry.async_get(old).id == entry.id
+    LATE_EVIDENCE.update(restored=restored, stage='complete')
+    report('passed', full_test='passed', real_clock=True, native_long_term_new_sample=True,
+           historical_states_and_statistics_preserved=True, inverse_preserved=True)
+
+
 async def run():
     if ARGS.late_statistics_birth:
         LATE_EVIDENCE.update(mode='late_statistics_birth', stage='setup')
@@ -270,6 +352,10 @@ async def run():
                     return metadata_id, rows
                 await asyncio.sleep(2)
             raise AssertionError('Native scheduled statistics cycle did not produce a point')
+
+        if ARGS.history_continuity:
+            await history_continuity(hass, recorder, guard, io, bridge, meter, old, new, mapping)
+            return
 
         if ARGS.late_statistics_birth:
             await late_statistics_birth(hass, recorder, guard, io, bridge, meter,
