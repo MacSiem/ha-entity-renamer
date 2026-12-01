@@ -100,6 +100,12 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
             forward_root = store.read(_key(record.operation_id, record.plan.fingerprint, 'forward', 'root'))
             reverse_root = store.read(_key(record.operation_id, record.plan.fingerprint, 'rollback', 'root'))
             if forward_root is None and reverse_root is None:
+                # A missing root is legacy only when no lifecycle evidence is
+                # present. Never discard an orphaned intent or receipt.
+                _need(all(store.read(_key(record.operation_id, record.plan.fingerprint, direction, stage)) is None
+                    for direction in ('forward', 'rollback') for stage in (
+                        'quiesce_intent', 'quiesce_receipt', 'stage_intent', 'stage_receipt',
+                        'restore_intent', 'restore_receipt', 'completed')))
                 continue  # Completed legacy operations have no lifecycle records.
             _need(forward_root is not None)
         digests = dict(composition.prepared_digests)
