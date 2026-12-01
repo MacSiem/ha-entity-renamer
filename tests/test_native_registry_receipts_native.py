@@ -163,7 +163,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(nr.RegistryConflict, 'identity_missing_or_ambiguous'):
             bridge._fresh(change, before, lambda: None)
 
-    async def _coordinator_checks_both_intents_at_native_boundary(self, active=False):
+    async def _coordinator_checks_both_intents_at_native_boundary(self, active=False, later=False):
         f, m = self.f, self.modules
         rr, nr, observation, prep, journal, tx = (m[name] for name in (
             'native_registry_receipts', 'native_registry', 'native_input_observation',
@@ -216,7 +216,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
         async def diagnosed_apply(step, guard):
             from homeassistant.const import __version__
-            if not active and not foreign and __version__ == '2026.11.1':
+            if (not active and not foreign and __version__ == '2026.11.1'
+                    and (not later or len(calls) == 1)):
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-unrelated')}, name='Unrelated'))
                 await f.device._store.async_save(f.device._data_to_save())
@@ -285,6 +286,12 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         if __version__ != '2026.11.1':
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True)
+
+    async def test_actual_coordinator_foreign_device_between_owned_effects(self):
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('Core 11.1 only')
+        await self._coordinator_checks_both_intents_at_native_boundary(later=True)
 
     async def test_actual_native_multi_step_chain_reopens_and_reverses(self):
         f, m = self.f, self.modules
