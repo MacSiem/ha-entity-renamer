@@ -19,7 +19,9 @@ test('notice preserves existing data, queue and configuration, scopes dismissal 
   f.card._renameQueue=[{oldId:'sensor.a',newId:'sensor.b'}];f.card.render();
   let notice=f.root.querySelector('.bridge-notice');assert.equal(notice.getAttribute('role'),'region');
   assert.equal(notice.getAttribute('aria-labelledby'),'bridgeNoticeTitle');
-  assert.match(notice.textContent,/do not remove your current installation now/);
+  assert.match(notice.textContent,/current Dashboard installation and card continue to work/);
+  assert.match(notice.textContent,/Dashboard listing will be withdrawn from the HACS catalogue/);
+  assert.match(notice.textContent,/next Entity Renamer update appears in HACS/);
   assert.match(notice.textContent,/full Home Assistant backup/);
   const link=notice.querySelector('a');assert.equal(link.href,'https://github.com/MacSiem/ha-entity-renamer/blob/main/MIGRATION.md');assert.equal(link.rel,'noopener noreferrer');
   f.root.querySelector('#bridgeNoticeDismiss').click();assert.equal(f.root.querySelector('.bridge-notice'),null);
@@ -36,7 +38,7 @@ test('notice preserves existing data, queue and configuration, scopes dismissal 
 test('Polish notice follows language and remains independent of help settings',()=>{
  const f=fixture();try{
   f.card._lang='pl';f.card.render();const text=f.root.querySelector('.bridge-notice').textContent;
-  assert.match(text,/nie usuwaj teraz obecnej instalacji/);assert.match(text,/pełną kopię zapasową Home Assistant/);assert.match(text,/jednorazowej migracji/);
+  assert.match(text,/Obecna instalacja Dashboard i karta nadal działają/);assert.match(text,/Dashboard zostanie wycofany z katalogu HACS/);assert.match(text,/Przy następnej aktualizacji Entity Renamer w HACS/);assert.match(text,/pełną kopię zapasową/);assert.match(text,/jednorazową migrację do jednej Integration/);
   assert.ok(f.root.querySelector('#bridgeNoticeDismiss'));assert.equal(f.root.querySelector('.renamer-help'),null);
   f.card._hass={...f.card._hass,user:null};f.card.render();assert.equal(f.root.querySelector('.bridge-notice'),null);
  }finally{f.dom.window.close();}

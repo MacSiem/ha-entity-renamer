@@ -11,10 +11,13 @@ references visible through Home Assistant's APIs.
 ## Migration information
 
 Version 4.6.2 is a transition update: the 4.6.1 card workflow remains available
-and no migration action is required now. Entity Renamer is planned to move to
-one Integration package. Before the future migration, make a full Home Assistant
-backup. See [MIGRATION.md](MIGRATION.md); verified migration steps will be added
-before the integration release. Do not remove the current installation now.
+and no migration action is required now. Your installed Dashboard card continues
+to work during the transition. Entity Renamer is moving to one Integration
+package containing the card and backend; after the transition period, the
+Dashboard listing will be withdrawn from the HACS catalogue. When the next
+Entity Renamer update appears in HACS, follow [MIGRATION.md](MIGRATION.md): make
+a full Home Assistant backup first, then complete the one-time migration. Do
+not remove the current installation now.
 
 ## How it works
 

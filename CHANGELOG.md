@@ -5,8 +5,13 @@
 - Add a dismissible, reopenable migration notice and guide for the planned
   move to one Integration package. The existing card and registry workflow
   continue unchanged; no migration action is required now.
-- Recommend a full Home Assistant backup before the future migration. The
-  verified migration steps will be published before the integration release.
+- State that the current Dashboard installation and card continue to work
+  during the transition. After that transition, the Dashboard listing will be
+  withdrawn from the HACS catalogue and Entity Renamer will be supplied as one
+  Integration containing the card and backend.
+- Direct administrators to make a full Home Assistant backup and follow the
+  migration guide when the next Entity Renamer HACS update appears; verified
+  migration steps will be published before that update.
 
 
 ## 4.6.1 (2026-10-29)
