@@ -17,7 +17,12 @@ class NativeYAMLEditorLocks:
         from homeassistant.const import __version__
         from homeassistant.components.config.view import BaseEditConfigView
         from homeassistant.components.http.view import request_handler_factory
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        # 2026.12.0b3 retains BaseEditConfigView's path/name/mutation_lock
+        # layout and request_handler_factory's closure-owned ``view`` alias.
+        # enumerate() below verifies those native identities at runtime and
+        # refuses foreign methods, handlers, views and changed topology.
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1',
+                               '2026.12.0b3'):
             raise EditorLockConflict('unsupported_editor_runtime')
         self.hass = hass
         self.base_class = BaseEditConfigView
