@@ -37,7 +37,8 @@ _KEYS = ('core.entity_registry', 'core.device_registry', 'core.config_entries')
 _SCHEMAS = {'2025.6.0': ((1, 17), (1, 9), (1, 5)),
             '2026.10.2': ((1, 23), (3, 4), (1, 5)), '2026.10.4': ((1, 23), (3, 4), (1, 5)),
             '2026.11.0': ((1, 24), (3, 4), (1, 5)),
-            '2026.11.1': ((1, 24), (3, 4), (1, 5))}
+            '2026.11.1': ((1, 24), (3, 4), (1, 5)),
+            '2026.12.0b2': ((1, 24), (3, 4), (1, 5))}
 _RECEIPT_FIELDS = frozenset(f.name for f in fields(ValidationReceipt))
 _LEGACY_RECEIPT_FIELDS = _RECEIPT_FIELDS - {'checker_repairs_snapshot', 'source_links'}
 
@@ -271,11 +272,11 @@ def _schema(data, key, version):
         _fail('native_input_schema_invalid')
     if key == _KEYS[0]:
         lists = ('entities', 'deleted_entities')
-        expected = set(lists) | ({'settings'} if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else set())
-        if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') and type(data.get('settings')) is not dict:
+        expected = set(lists) | ({'settings'} if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') else set())
+        if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') and type(data.get('settings')) is not dict:
             _fail('native_input_schema_invalid')
     elif key == _KEYS[1]:
-        lists = (('devices', 'child_devices', 'deleted_devices') if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1')
+        lists = (('devices', 'child_devices', 'deleted_devices') if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2')
                  else ('devices', 'deleted_devices'))
         expected = set(lists)
     else:
@@ -466,8 +467,27 @@ class _Managers:
         store_classes = (er.EntityRegistryStore, dr.DeviceRegistryStore, ConfigEntryStore)
         if any(type(manager) is not cls for manager, cls in zip(self.managers, classes, strict=True)):
             _fail('native_input_manager_unsupported')
+        self._b2_proof = None
+        if self.version == '2026.12.0b2':
+            import homeassistant
+            from .native_unload_code_proof import prove_methods
+            root = Path(homeassistant.__file__).resolve().parent
+            pins = {
+                'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
+                'helpers/device_registry.py': '526e6c3be4b82ba7ee229df51ebe3ea7d521f70cafdbf9a4ed00cfaf42ed3c75',
+                'config_entries.py': '7b8886fb2d1f6b18040f24a249cb24a7a97a73d1962055b8f07501d7011e412e',
+                'helpers/storage.py': '6033697f1e4b650a2f99597b3a2a31d002a2b02fa761149c142a88b4f1070e2e',
+            }
+            refs = [(cls, '_data_to_save') for cls in classes]
+            try:
+                if any(_sha((root / path).read_bytes()) != digest for path, digest in pins.items()):
+                    _fail('native_input_source_changed')
+                methods, codes = prove_methods(root, pins, refs)
+                self._b2_proof = (root, pins, refs, methods, codes)
+            except (ValueError, AttributeError, OSError, TypeError):
+                _fail('native_input_source_changed')
         self.stores = tuple(manager._store for manager in self.managers)
-        self.store_io = tuple(store._io for store in self.stores) if self.version in ('2026.11.0', '2026.11.1') else ()
+        self.store_io = tuple(store._io for store in self.stores) if self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2') else ()
         self.store_io_managers = tuple(io._manager for io in self.store_io)
         if any(type(store) is not cls for store, cls in zip(self.stores, store_classes, strict=True)):
             _fail('native_input_store_unsupported')
@@ -482,6 +502,15 @@ class _Managers:
 
     def _native_images(self, *, identity_only=False):
         from homeassistant.const import __version__
+        if self._b2_proof is not None:
+            from .native_unload_code_proof import unchanged
+            root, pins, refs, methods, codes = self._b2_proof
+            try:
+                if any(_sha((root / path).read_bytes()) != digest for path, digest in pins.items()):
+                    _fail('native_input_source_changed')
+                unchanged(refs, methods, codes)
+            except (ValueError, AttributeError, OSError, TypeError):
+                _fail('native_input_source_changed')
         if (__version__ != self.version or self.hass.state is not self.running
                 or Path(self.hass.config.config_dir).resolve() != Path(self.receipt.config_root)
                 or any(actual is not original for actual, original in zip(
@@ -491,7 +520,7 @@ class _Managers:
         documents = []
         for index, (key, manager, store, schema) in enumerate(zip(
                 _KEYS, self.managers, self.stores, _SCHEMAS[self.version], strict=True)):
-            if self.version in ('2026.11.0', '2026.11.1'):
+            if self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
                 from homeassistant.helpers.storage import STORAGE_MANAGER, _FileStoreIO, _StoreManager
                 io = store._io
                 if (type(io) is not _FileStoreIO or io is not self.store_io[index]
@@ -511,7 +540,7 @@ class _Managers:
                     or store._read_only or getattr(store, '_load_empty', False)
                     or store._encoder is not None or io._private
                     or io._atomic_writes is not (key != _KEYS[2])
-                    or self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') and (
+                    or self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') and (
                         store._serialize_in_event_loop is not (key == _KEYS[2])
                         or store._max_readable_version != schema[0])):
                 _fail('native_input_store_changed')
@@ -525,8 +554,8 @@ class _Managers:
                 logging.getLogger(__name__).warning('Native Store pending: store=%s flags=%s',
                     key, tuple(flag for flag, active in zip(flags, state, strict=True) if active))
                 raise NativeInputWritePending('native_input_native_write_pending') from None
-            if self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
-                if (key == _KEYS[0] and self.version in ('2026.11.0', '2026.11.1')
+            if self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+                if (key == _KEYS[0] and self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2')
                         and not manager._loaded_event.is_set()):
                     _fail('native_input_manager_not_loaded')
                 if key == _KEYS[1] and not manager._loaded_event.is_set():
