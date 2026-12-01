@@ -143,6 +143,33 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         for value in (5, 7):
             await self.stimulus(value)
         factory = self.module('native_template_yaml_server').NativeTemplateYAMLServer
+        emission_diagnostics = []
+        if foreign_device:
+            effect_type = self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect
+            native_finish = effect_type.finish_native
+
+            async def capture_native_finish(effect):
+                try:
+                    return await native_finish(effect)
+                except self.module('native_rename_emission_classifier').NativeRenameEmissionError:
+                    witness = effect.witness
+                    emission_diagnostics.append({
+                        'source_runs': witness.source_runs,
+                        'source_tasks': [(task.done(), task.cancelled(), record[2])
+                                         for task, record in witness.tasks.items()],
+                        'emissions': [(item.phase, item.dispatched, item.event is not None)
+                                      for item in witness.emissions],
+                        'pending': len(witness.pending),
+                        'dispatches': len(witness.dispatches),
+                        'constructors': len(witness.constructors),
+                        'keyed': len(witness.keyed),
+                        'entity_registry_listeners': len(hass.bus._listeners.get(
+                            'entity_registry_updated', ())),
+                        'device_registry_listeners': len(hass.bus._listeners.get(
+                            'device_registry_updated', ())),
+                    })
+                    raise
+            self.enterContext(patch.object(effect_type, 'finish_native', capture_native_finish))
         captured, caller = [], None
         code = factory._install.__code__
         def installed(code_arg, offset):
@@ -171,6 +198,17 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
                 self.assertEqual(len(interleaved), 1)
                 self.assertEqual(len(captured), 1)
+                self.assertEqual(emission_diagnostics, [{
+                    'source_runs': 1,
+                    'source_tasks': [(True, False, True)],
+                    'emissions': [('registry', True, True), ('remove', True, True), ('add', True, True)],
+                    'pending': 0,
+                    'dispatches': 0,
+                    'constructors': 0,
+                    'keyed': 0,
+                    'entity_registry_listeners': emission_diagnostics[0]['entity_registry_listeners'],
+                    'device_registry_listeners': emission_diagnostics[0]['device_registry_listeners'],
+                }])
                 session = captured[0][4]
                 journal = self.module('journal').native_journal(hass)
                 await journal.initialize()
