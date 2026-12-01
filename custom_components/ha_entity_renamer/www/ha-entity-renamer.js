@@ -3700,13 +3700,33 @@ class HAEntityRenamer extends HTMLElement {
       : row.reason === 'external_consumers_not_enumerated' ? this._migrationText('External consumers were not enumerated.', 'Odbiorcy zewnętrzni nie zostali zinwentaryzowani.')
       : row.reason || (row.status === 'DENIED' ? this._migrationText('Access was denied.', 'Odmówiono dostępu.')
       : this._migrationText('Coverage is incomplete or unverified.', 'Zakres jest niepełny lub niesprawdzony.'));
+    const coverageStep = source => ({
+      dashboard: this._migrationText('Manually check dashboard cards and their entity references.', 'Ręcznie sprawdź karty pulpitów i ich odwołania do encji.'),
+      yaml_sources: this._migrationText('Manually check YAML files and included files for entity references.', 'Ręcznie sprawdź pliki YAML i pliki dołączane pod kątem odwołań do encji.'),
+      automation: this._migrationText('Manually check automation triggers, conditions and actions for entity references.', 'Ręcznie sprawdź wyzwalacze, warunki i działania automatyzacji pod kątem odwołań do encji.'),
+      script: this._migrationText('Manually check scripts and their entity references.', 'Ręcznie sprawdź skrypty i ich odwołania do encji.'),
+      config_entries: this._migrationText('Manually check integration configuration entries for entity references.', 'Ręcznie sprawdź wpisy konfiguracji integracji pod kątem odwołań do encji.'),
+      external: this._migrationText('Manually check external applications and consumers for entity references.', 'Ręcznie sprawdź aplikacje i odbiorców zewnętrznych pod kątem odwołań do encji.'),
+      energy: this._migrationText('Manually check the Energy configuration for entity references.', 'Ręcznie sprawdź konfigurację Energii pod kątem odwołań do encji.')
+    }[source] || this._migrationText('Manually check this source for entity references.', 'Ręcznie sprawdź to źródło pod kątem odwołań do encji.'));
     const rows = (coverage || []).filter(row => row.status !== 'COMPLETE');
     if (!rows.length) return '';
-    return `<p>${this._migrationText('Scan limitations. These sources are not fully verified. Their presence does not by itself prove a dependency.', 'Ograniczenia skanowania. Te źródła nie zostały w pełni sprawdzone. Sama ich obecność nie dowodzi zależności.')}</p><ul>${rows.map(row => `<li><code>${_esc(coverageSource(row.source))}</code> — ${_esc(coverageReason(row))}${row.blockers.length ? ` (${this._migrationText('technical reason codes', 'techniczne kody przyczyn')}: ${row.blockers.map(_esc).join(', ')})` : ''}</li>`).join('')}</ul>`;
+    return `<p>${this._migrationText('Scan limitations. These sources are not fully verified. Their presence does not by itself prove a dependency.', 'Ograniczenia skanowania. Te źródła nie zostały w pełni sprawdzone. Sama ich obecność nie dowodzi zależności.')}</p><ul>${rows.map(row => `<li><code>${_esc(coverageSource(row.source))}</code> — ${_esc(coverageReason(row))}${row.blockers.length ? ` (${this._migrationText('technical reason codes', 'techniczne kody przyczyn')}: ${row.blockers.map(_esc).join(', ')})` : ''} ${_esc(coverageStep(row.source))}</li>`).join('')}</ul>`;
   }
 
   _renderRefusalDetails(m) {
-    return `${m.scriptTriggerDetails ? `<p>${this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść.')}</p><p>${this._migrationText('Automation', 'Automatyzacja')}: <code>${_esc(m.scriptTriggerDetails.automation)}</code>; ${this._migrationText('Script', 'Skrypt')}: <code>${_esc(m.scriptTriggerDetails.script)}</code></p>` : ''}${m.refusalDetails ? `<ul>${m.refusalDetails.map(row => `<li>${this._migrationText('Configuration entry', 'Wpis konfiguracji')}: <code>${_esc(row.domain)}</code> / <code>${_esc(row.entry_id)}</code> — ${this._migrationText('unsupported or dynamic reference', 'nieobsługiwane lub dynamiczne odwołanie')}${row.references.length ? `; ${this._migrationText('references', 'odwołania')}: ${row.references.map(value => `<code>${_entityIdHtml(value)}</code>`).join(', ')}` : ''}</li>`).join('')}</ul>` : ''}`;
+    const step = m.scriptTriggerDetails || m.refusalCode === 'unsupported_script_state_trigger'
+      ? this._migrationText('Manually check the automation trigger and the script state reference.', 'Ręcznie sprawdź wyzwalacz automatyzacji i odwołanie do stanu skryptu.')
+      : m.refusalDetails || m.refusalCode === 'unsupported_config_entry'
+        ? this._migrationText('Manually check the configuration entry and its entity references.', 'Ręcznie sprawdź wpis konfiguracji i jego odwołania do encji.')
+        : m.refusalCode === 'unsupported_automation_scope'
+          ? this._migrationText('Manually check the automation configuration and its entity references.', 'Ręcznie sprawdź konfigurację automatyzacji i jej odwołania do encji.')
+          : m.refusalCode === 'unsupported_template_reference' || m.refusalCode === 'unsupported_template_family'
+            ? this._migrationText('Manually check the Template configuration and its entity references.', 'Ręcznie sprawdź konfigurację Template i jej odwołania do encji.')
+            : m.refusalCode === 'unsupported_powercalc_scope'
+              ? this._migrationText('Manually check the Powercalc configuration and its entity references.', 'Ręcznie sprawdź konfigurację Powercalc i jej odwołania do encji.')
+              : this._migrationText('Manually check the affected configuration and entity references.', 'Ręcznie sprawdź konfigurację objętą zmianą i odwołania do encji.');
+    return `<p>${_esc(step)}</p>${m.scriptTriggerDetails ? `<p>${this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść.')}</p><p>${this._migrationText('Automation', 'Automatyzacja')}: <code>${_esc(m.scriptTriggerDetails.automation)}</code>; ${this._migrationText('Script', 'Skrypt')}: <code>${_esc(m.scriptTriggerDetails.script)}</code></p>` : ''}${m.refusalDetails ? `<ul>${m.refusalDetails.map(row => `<li>${this._migrationText('Configuration entry', 'Wpis konfiguracji')}: <code>${_esc(row.domain)}</code> / <code>${_esc(row.entry_id)}</code> — ${this._migrationText('unsupported or dynamic reference', 'nieobsługiwane lub dynamiczne odwołanie')}${row.references.length ? `; ${this._migrationText('references', 'odwołania')}: ${row.references.map(value => `<code>${_entityIdHtml(value)}</code>`).join(', ')}` : ''}</li>`).join('')}</ul>` : ''}`;
   }
 
   _refusalReasonUnavailable() {
