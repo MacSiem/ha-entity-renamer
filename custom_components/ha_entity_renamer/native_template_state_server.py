@@ -25,6 +25,12 @@ from .controlled_powercalc_composition import ControlledPowercalcComposition
 from .native_utility_yaml_wiring import registry_adapter as _utility_registry_adapter
 
 
+async def _cooperative_scope(scope):
+    """Give native events a turn, then revalidate every existing witness."""
+    await asyncio.sleep(0)
+    scope()
+
+
 def _need(value, reason):
     if not value:
         raise Refused('template_state_server_' + reason)
@@ -708,7 +714,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                 service_recipients.check()
             prepared = (bulk[('entity', source[0]['id'])] if bulk else
                         await bridge.prepare('entity', source[0]['id'], fields, self._scope))
-            self._scope()
+            await _cooperative_scope(self._scope)
             if prepared.runtime_before_json and not registry_only:
                 saved = json.loads(prepared.runtime_before_json)['entities'][prepared.identity]
                 if not saved['active'] and saved['entry'] is not None and saved['entry']['state'] == 'loaded':
@@ -844,7 +850,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             ref = entry_ref if item is entry_change else own + '-' + str(index)
             if item is not entry_change:
                 self.digests[ref] = await self.preparations.create(ref, encode_change(item))
-            self._scope()
+            await _cooperative_scope(self._scope)
             if adapter == 'dashboard':
                 steps.append(Step(ref, adapter, item.before.dashboard.identity,
                                   item.before.revision, item.after_revision, ref))
