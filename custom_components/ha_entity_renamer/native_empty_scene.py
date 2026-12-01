@@ -4,9 +4,13 @@ Loaded emptiness is distinct from an absent component. No scene is activated,
 reloaded or suppressed. Any scene activity invalidates this session permanently.
 """
 import asyncio
+import hashlib
 import threading
+from pathlib import Path
 
 from .transaction import Refused
+
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
 
 
 def _need(value):
@@ -18,10 +22,13 @@ class NativeEmptySceneFence:
     def __init__(self, hass):
         from homeassistant.core import HomeAssistant, callback
         from homeassistant.const import __version__
-        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'))
+        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS)
         self.hass, self.thread = hass, threading.get_ident()
         self.changed, self.closed = False, False
         self.removers = []
+        self._b2_proof = None
+        if __version__ in _CORE_12_BETAS:
+            self._initialize_b2_proof()
 
         @callback
         def observed(event):
@@ -40,6 +47,49 @@ class NativeEmptySceneFence:
         except BaseException:
             self.close()
             raise
+
+    def _initialize_b2_proof(self):
+        """Qualify the empty-scene setup seam, never the scene write paths."""
+        import homeassistant
+        from homeassistant.components import scene
+        from homeassistant.components.homeassistant import scene as homeassistant_scene
+        from homeassistant.helpers.entity_component import EntityComponent
+        from homeassistant.helpers.entity_platform import EntityPlatform
+        from .native_unload_code_proof import prove_methods
+        pins = {
+            'components/scene/__init__.py': 'a72d27993479aaf57145e72063044713422cd7f4fb316c01341a2ad86b9e3091',
+            'components/homeassistant/scene.py': '5b775cb2f508436df70b9bbdcb69b40f708d782441375d4780b96b75d742f35b',
+            'helpers/entity_component.py': '93586d2486e33b6f2f987f5cf163caeda700bf00a42f91b9dd3134c7a7efd9bf',
+            'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
+        }
+        refs = ((scene, 'async_setup'), (homeassistant_scene, 'async_setup_platform'),
+                (EntityComponent, 'async_setup'), (EntityPlatform, 'async_setup'),
+                (EntityPlatform, 'async_add_entities'))
+        root = Path(homeassistant.__file__).resolve().parent
+        try:
+            if any(hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
+                   for path, digest in pins.items()):
+                raise ValueError('source_changed')
+            methods, codes = prove_methods(root, pins, refs)
+            self._b2_proof = (root, pins, refs, methods, codes)
+            self._check_b2_proof()
+        except (ValueError, AttributeError, OSError, TypeError):
+            _need(False)
+
+    def _check_b2_proof(self):
+        if self._b2_proof is None:
+            return
+        from homeassistant.const import __version__
+        from .native_unload_code_proof import unchanged
+        root, pins, refs, methods, codes = self._b2_proof
+        try:
+            if __version__ not in _CORE_12_BETAS or any(
+                    hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
+                    for path, digest in pins.items()):
+                raise ValueError('source_changed')
+            unchanged(refs, methods, codes)
+        except (ValueError, AttributeError, OSError, TypeError):
+            _need(False)
 
     def _pending(self):
         from homeassistant.core import ServiceCall
@@ -116,6 +166,7 @@ class NativeEmptySceneFence:
 
     def check(self):
         _need(not self.closed and not self.changed)
+        self._check_b2_proof()
         if threading.get_ident() != self.thread:
             return  # Native runtime census stays on-loop; physical guards read the latch.
         from .yaml_runtime_observer import _registered_bus_remove

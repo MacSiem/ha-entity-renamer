@@ -37,6 +37,27 @@ class EnergyPlanTests(unittest.TestCase):
         self.assertFalse(result.markers)
         self.assertEqual(result.value['energy_sources'][0]['capacity'], 12)
 
+    def test_b3_direction_gas_water_and_capacity(self):
+        source = {'energy_sources': [{'type': 'battery',
+            'stat_energy_from_grid': 'sensor.old', 'stat_energy_to_home': 'sensor.discharge',
+            'power_config': {'stat_rate_from_grid': 'sensor.power'},
+            'entity_capacity': 'sensor.capacity'}], 'device_consumption': [],
+            'device_consumption_water': [{'stat_consumption': 'sensor.water'}],
+            'device_consumption_gas': [{'stat_consumption': 'sensor.gas'}]}
+        result = plan_energy(source, {'sensor.old': 'sensor.new'})
+        self.assertFalse(result.markers)
+        self.assertEqual(result.value['energy_sources'][0]['stat_energy_from_grid'], 'sensor.new')
+        self.assertEqual(result.value['energy_sources'][0]['entity_capacity'], 'sensor.capacity')
+        self.assertEqual(result.value['device_consumption_gas'], source['device_consumption_gas'])
+        self.assertEqual(result.value['device_consumption_water'], source['device_consumption_water'])
+        self.assertEqual(source['energy_sources'][0]['stat_energy_from_grid'], 'sensor.old')
+
+    def test_b3_direction_unknown_context_is_blocked(self):
+        result = plan_energy({'energy_sources': [{'type': 'solar',
+            'stat_energy_from_grid': 'sensor.old'}]}, {'sensor.old': 'sensor.new'})
+        self.assertTrue(result.markers)
+        self.assertEqual(result.value['energy_sources'][0]['stat_energy_from_grid'], 'sensor.old')
+
     def test_external_statistics_preserved(self):
         source = {'device_consumption': [{'stat_consumption': 'external:meter'}]}
         self.assertEqual(plan_energy(source, {'sensor.old': 'sensor.new'}).value, source)

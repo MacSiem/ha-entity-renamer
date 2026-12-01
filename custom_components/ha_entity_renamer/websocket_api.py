@@ -318,8 +318,11 @@ async def ws_apply(hass, connection, message):
         guard()  # No new IO after the native final source/history/auth fence.
     except PermissionError:
         connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
-    except Refused:
-        connection.send_error(message['id'], 'apply_refused',
+    except Refused as error:
+        code = ('apply_source_runtime_unqualified'
+                if type(error) is Refused and error.args == ('template_forward_source_runtime_unqualified',)
+                else 'apply_refused')
+        connection.send_error(message['id'], code,
                               'The retained rename review could not be applied; check status')
     except Exception:
         # The review may already be consumed. Never retry an uncertain write or
