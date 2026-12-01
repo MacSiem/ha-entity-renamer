@@ -211,11 +211,22 @@ for (const language of ['en', 'pl']) test(`result and finish preserve exact cove
   f.card.hass={...f.hass,user:{id:'another',is_admin:true}};assert.equal(f.card.shadowRoot.textContent.includes(source),false);
 });
 
-test('refused result remains refused after Finish and preserves queue',async t=>{
-  const f=await fixture(t);await f.card._prepareMigration();
+for (const language of ['en', 'pl']) test(`prewrite refusal reports unavailable specific reason after Finish ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
   f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
-  await f.card._applyMigration();assert.equal(f.card._migration.stage,'refused');f.card._finishMigration();
-  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,/refusal before applying any changes/);assert.equal(f.card._renameQueue.length,1);
+  await f.card._applyMigration();assert.equal(f.card._migration.stage,'refused');
+  const reason=language==='pl'?/Serwer nie podał konkretnego powodu tej odmowy/:/server did not provide a specific reason for this refusal/;
+  assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);f.card._finishMigration();
+  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(f.card._renameQueue.length,1);
+});
+
+for (const language of ['en', 'pl']) test(`validated refusal details use the same renderer after Finish ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._applyMigration();f.card._migration.scriptTriggerDetails={automation:'automation.example',script:'script.example'};
+  f.card.render();const before=f.card.shadowRoot.querySelector('.apply-result').textContent;
+  f.card._finishMigration();const after=f.card.shadowRoot.querySelector('.msg').textContent;
+  for(const value of ['automation.example','script.example',language==='pl'?'obserwuje stan tego skryptu':'monitors this script’s state']) {assert.ok(before.includes(value));assert.ok(after.includes(value));}
 });
 
 test('lost apply response uses status/inspect only, retaining unknown and locking queue',async t=>{
