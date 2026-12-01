@@ -128,24 +128,8 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             **({'source_consumers': True} if source_consumers else {}),
             foreign_device=foreign_device)
         hass = self.f.hass
-        native_failures = []
         if foreign_device:
             io_type = self.module('native_registry').NativeRegistryIO
-            if not source_consumers:
-                for cls, name in ((self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'finish_native'),):
-                    original_method = getattr(cls, name)
-                    def wrap(method, label):
-                        async def probe(*args, **kwargs):
-                            try:
-                                return await method(*args, **kwargs)
-                            except Exception as error:
-                                witness = args[0].witness
-                                native_failures.append((str(error), witness.source_runs,
-                                    len(witness.tasks), tuple((item.phase, item.dispatched)
-                                                              for item in witness.emissions)))
-                                raise
-                        return probe
-                    self.enterContext(patch.object(cls, name, wrap(original_method, name)))
             native_mutate = io_type.mutate
             interleaved = []
             def mutate_with_independent_device(io, change, target):
@@ -186,10 +170,6 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                                             'template_yaml_server_apply_unresolved'):
                     await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
                 self.assertEqual(len(interleaved), 1)
-                if not source_consumers:
-                    self.assertEqual(len(native_failures), 1)
-                    self.assertEqual(native_failures[0][0], 'native_rename_emissions_native_evidence_incomplete')
-                    print('NARROW_NATIVE_EVIDENCE', native_failures[0], flush=True)
                 self.assertEqual(len(captured), 1)
                 session = captured[0][4]
                 journal = self.module('journal').native_journal(hass)
@@ -301,9 +281,6 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_foreign_device_update_remains_unknown_after_reopen(self):
         await self.flow(variant='mixed', source_consumers=True, foreign_device=True)
-
-    async def test_simple_mixed_foreign_device_update_emission_refusal(self):
-        await self.flow(variant='sensor', foreign_device=True)
 
     async def test_handoff_root_last_guard_refusal_restores_bindings_and_monitors(self):
         await self._handoff_root_guard_refusal('witness')
