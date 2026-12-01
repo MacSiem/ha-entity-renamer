@@ -619,6 +619,19 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         # These stores are private. No names/config bytes belong in Plan/journal.
         self.assertNotIn(b'unknown_preserved_data', json.dumps(asdict(reopened)).encode())
 
+    async def test_b2_serializer_binding_and_version_drift_refuse(self):
+        if self.version != '2026.12.0b2':
+            self.skipTest('b2 proof only')
+        from homeassistant.helpers import entity_registry as er
+        witness = baseline._Managers(self.hass, self.receipt)
+        witness.check()
+        with patch.object(er.EntityRegistry, '_data_to_save', lambda self: {}):
+            with self.assertRaisesRegex(baseline.NativeInputBaselineError, 'native_input_source_changed'):
+                witness.check()
+        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+            with self.assertRaises(baseline.NativeInputBaselineError):
+                witness.check()
+
     async def test_pending_delay_write_and_final_listener_refuse(self):
         for store in (m._store for m in self.managers):
             for attribute in ('_data', '_delay_handle', '_unsub_final_write_listener', '_load_future'):
