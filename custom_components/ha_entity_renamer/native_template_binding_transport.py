@@ -489,7 +489,7 @@ class NativeTemplateBindingTransport:
     @classmethod
     def capture(cls, hass, entities, *, source_pairs, caller_context,
                 configured_variable_pairs=(), rendered_variable_pairs=(), rename_witness=None,
-                own_identity=None, action_pairs=()):
+                own_identity=None, action_pairs=(), state_program=None):
         _need(type(caller_context) is _BindingCallerContext,
               'template_binding_internal_caller_required')
         entities, source_pairs, action_pairs = tuple(entities), tuple(source_pairs), tuple(action_pairs)
@@ -513,7 +513,7 @@ class NativeTemplateBindingTransport:
         caller_context.check('capture', source_pairs, entities)
         obj = cls()
         obj.hass, obj.entities, obj.sources = hass, entities, source_pairs
-        obj.context, obj.runtime = caller_context, _Runtime(hass)
+        obj.context, obj.runtime = caller_context, _Runtime(hass, state_program=state_program)
         obj.phase, obj.rows = 'captured', []
         obj.rename_witness = rename_witness
         from .native_template_switch_actions import SwitchActionTransfer
