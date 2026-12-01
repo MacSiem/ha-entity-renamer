@@ -25,7 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import EntityComponent
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.db_schema import StatisticsMeta, StatisticsShortTerm, Statistics, StatesMeta, States
+from homeassistant.components.recorder.db_schema import StatisticsMeta, StatisticsShortTerm, Statistics, StatesMeta, States, StateAttributes
 from homeassistant.components.recorder.util import session_scope
 from sqlalchemy import select
 
@@ -253,9 +253,14 @@ def read_history(recorder, entity_id):
             return [serialize(row) for row in session.execute(
                 select(model).where(model.metadata_id == meta_id).order_by(
                     model.state_id if model is States else model.id)).scalars()]
-        return {'state_meta': serialize(state_meta) if state_meta else None,
+        state_rows = rows(States, state_meta.metadata_id if state_meta else None)
+        attribute_ids = {row['attributes_id'] for row in state_rows if row['attributes_id'] is not None}
+        attributes = [serialize(row) for row in session.execute(
+            select(StateAttributes).where(StateAttributes.attributes_id.in_(attribute_ids))
+            .order_by(StateAttributes.attributes_id)).scalars()]
+        return {'attributes': attributes, 'state_meta': serialize(state_meta) if state_meta else None,
                 'stat_meta': serialize(stat_meta) if stat_meta else None,
-                'states': rows(States, state_meta.metadata_id if state_meta else None),
+                'states': state_rows,
                 'short': rows(StatisticsShortTerm, stat_meta.id if stat_meta else None),
                 'long': rows(Statistics, stat_meta.id if stat_meta else None)}
 
@@ -263,7 +268,16 @@ def read_history(recorder, entity_id):
 def assert_migrated(before, after, entity_id):
     assert after['state_meta'] == dict(before['state_meta'], entity_id=entity_id)
     assert after['stat_meta'] == dict(before['stat_meta'], statistic_id=entity_id)
-    for key in ('states', 'short', 'long'):
+    # Recorder can materialize implicit last_reported_ts as last_updated_ts.
+    # Compare its effective timestamp, preserving all other physical columns.
+    def normalize(row):
+        row = dict(row)
+        if row['last_reported_ts'] is None:
+            row['last_reported_ts'] = row['last_updated_ts']
+        return row
+    assert [normalize(row) for row in after['states'][:len(before['states'])]] == [
+        normalize(row) for row in before['states']], 'states'
+    for key in ('short', 'long', 'attributes'):
         assert after[key][:len(before[key])] == before[key], key
 
 
@@ -302,7 +316,7 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     LATE_EVIDENCE['forward_readback'] = moved
     report('forward_captured', full_test='PENDING')
     assert_migrated(before, moved, new)
-    assert (await read(old)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
+    assert (await read(old)) == {'attributes': [], 'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
     meter._attr_native_value = 45
     meter.async_write_ha_state()
     await guard.snapshot(mapping)
@@ -319,7 +333,7 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     assert (await bridge.inspect(prepared)).position == 'before'
     restored = await read(old)
     assert_migrated(updated, restored, old)
-    assert (await read(new)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
+    assert (await read(new)) == {'attributes': [], 'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
     assert meter.entity_id == old and registry.async_get(old).id == entry.id
     LATE_EVIDENCE.update(restored=restored, stage='complete')
     report('passed', full_test='passed', real_state_timestamps=True,
