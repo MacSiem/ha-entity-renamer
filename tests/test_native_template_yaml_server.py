@@ -162,6 +162,38 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         try:
             caller = hass.async_create_task(runtime.native_forward(hass, mapping,
                 guard=lambda: None, refresh=refresh), 'foreground YAML server forward', eager_start=False)
+            if foreign_device:
+                # The actual native call returned, but mixed ownership cannot
+                # yet prove a concurrent device change belongs outside every
+                # source and live consumer. The durable result remains unknown.
+                with self.assertRaisesRegex(self.module('transaction').Refused,
+                                            'template_yaml_server_apply_unresolved'):
+                    await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
+                self.assertEqual(len(interleaved), 1)
+                self.assertEqual(len(captured), 1)
+                session = captured[0][4]
+                journal = self.module('journal').native_journal(hass)
+                await journal.initialize()
+                record = await journal.load(session.operation_id)
+                self.assertEqual(record.status, 'unknown')
+                self.assertIn('intent', record.phases)
+                prep = self.module('prepared').native_prepared_store(hass)
+                await prep.initialize()
+                receipts = self.module('native_registry_receipts')
+                store = receipts.native_registry_receipt_store(hass, prep)
+                await store.initialize()
+                reopened = receipts.RegistryReceiptChain.reopen(store, session.operation_id,
+                    record.plan, session.receipt, session.digests)
+                self.assertIsNotNone(reopened._reconstruct()[-1])
+                context = self.module('transaction').PhaseContext(record, record.phases.index('intent'))
+                with self.assertRaisesRegex(receipts.RegistryReceiptError, 'unknown_unresolved_intent'):
+                    reopened.expected(context, ())
+                await hass.async_block_till_done()
+                from homeassistant.helpers import device_registry as dr
+                cold = dr.DeviceRegistry(hass)
+                await cold.async_load()
+                self.assertEqual(cold.async_get(self.foreign_device.id).name, 'After drift')
+                return
             result = await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
             self.assertEqual(result['state'], 'applied')
             record = await runtime.journal.load(result['operation_id'])
@@ -200,9 +232,6 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                 'foreground YAML server reverse', eager_start=False)
             reverse = await asyncio.wait_for(asyncio.shield(caller), getattr(self, 'operation_timeout', 180))
             self.assertEqual(reverse['state'], 'rolled_back')
-            if foreign_device:
-                self.assertEqual(len(interleaved), 1)
-                self.assertEqual(self.f.device.async_get(self.foreign_device.id).name, 'After drift')
             self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original)
             final = await runtime.journal.load(result['operation_id'])
             self.assertEqual(final.plan.native_inputs, original_ref)
@@ -250,7 +279,7 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_nonempty_source_corpus_mixed_forward_and_fresh_reverse(self):
         await self.flow(variant='mixed', source_consumers=True)
 
-    async def test_mixed_forward_and_fresh_reverse_with_foreign_device_update(self):
+    async def test_mixed_foreign_device_update_remains_unknown_after_reopen(self):
         await self.flow(variant='mixed', source_consumers=True, foreign_device=True)
 
     async def test_handoff_root_last_guard_refusal_restores_bindings_and_monitors(self):
