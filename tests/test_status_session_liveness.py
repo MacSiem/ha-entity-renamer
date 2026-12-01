@@ -64,6 +64,21 @@ class SessionStatusTests(unittest.IsolatedAsyncioTestCase):
             # Normalize only the transport error shape used by these source tests.
             return ('error', 'unauthorized')
 
+    async def test_apply_refusal_public_code_allowlist(self):
+        from unittest.mock import patch
+        await self.setup_status()
+        refused = importlib.import_module(self.backend.__name__ + '.transaction').Refused
+        for reason, expected in (
+            ('template_forward_source_runtime_unqualified', 'apply_source_runtime_unqualified'),
+            ('private arbitrary exception text', 'apply_refused'),
+        ):
+            async def fail(*args, **kwargs):
+                raise refused(reason)
+            with patch.object(type(self.runtime), 'native_yaml_apply', fail):
+                output = await self.call_handler('apply', operation_id='review_qa', fingerprint='a' * 64)
+            self.assertEqual(output[:2], ('error', expected))
+            self.assertNotIn(reason, str(output))
+
     async def test_inactive_session_cannot_receive_operations(self):
         await self.setup_status()
         await self.f.hass.auth.async_update_user(self.session, is_active=False)

@@ -17,6 +17,12 @@ PASSIVE_FIELDS = frozenset({'type', 'name', 'number_energy_price', 'number_energ
                             'cost_adjustment_day', 'capacity', 'config_entry_solar_forecast'})
 
 
+B3_BATTERY_ENERGY = frozenset({'stat_energy_from_grid', 'stat_energy_from_solar',
+                               'stat_energy_to_home', 'stat_energy_to_grid', 'entity_capacity'})
+B3_BATTERY_POWER = frozenset({'stat_rate_from_grid', 'stat_rate_from_solar',
+                              'stat_rate_to_home', 'stat_rate_to_grid'})
+
+
 def plan_energy(preferences, mapping):
     """Caller must also validate the resulting schema with the installed HA.
 
@@ -34,7 +40,22 @@ def plan_energy(preferences, mapping):
         elif isinstance(value, dict):
             for key, child in value.items():
                 current = path + (key,)
-                if key in REFERENCE_FIELDS:
+                if key in B3_BATTERY_ENERGY | B3_BATTERY_POWER:
+                    battery = (len(path) >= 2 and path[0] == 'energy_sources'
+                               and type(path[1]) is int and
+                               preferences['energy_sources'][path[1]].get('type') == 'battery')
+                    valid_path = battery and ((len(path) == 2 and key in B3_BATTERY_ENERGY)
+                                              or (len(path) == 3 and path[2] == 'power_config'
+                                                  and key in B3_BATTERY_POWER))
+                    if not valid_path or not isinstance(child, str):
+                        markers.append(Marker(current, 'unknown_energy_field', 'Energy schema requires an adapter update'))
+                    else:
+                        scopes.append(Scope(current, Syntax.ENTITY_TREE))
+                elif key == 'device_consumption_gas' and not path:
+                    if not isinstance(child, list):
+                        raise ValueError('invalid_energy_container')
+                    visit(child, current)
+                elif key in REFERENCE_FIELDS:
                     if child is not None and not isinstance(child, str):
                         raise ValueError('invalid_energy_reference')
                     scopes.append(Scope(current, Syntax.ENTITY_TREE))

@@ -82,14 +82,15 @@ class NativeEnergy:
     def __init__(self, hass, manager, *, allow_generated_costs=False):
         from homeassistant.components.energy.data import EnergyManager
         from homeassistant.const import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') or type(manager) is not EnergyManager:
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3') or type(manager) is not EnergyManager:
             raise PersistenceError('unsupported_energy_runtime')
         self.hass, self.manager = hass, manager
         if type(allow_generated_costs) is not bool:
             raise PersistenceError('energy_generated_cost_authority')
         self.allow_generated_costs = allow_generated_costs
         self._legacy = __version__ == '2025.6.0'
-        self._minor_version = 1 if self._legacy else 3
+        self._b3 = __version__ == '2026.12.0b3'
+        self._minor_version = 1 if self._legacy else 5 if self._b3 else 3
         self._lock = asyncio.Lock()
         self._failed = False
         self.last_generated_cost_effect = ()
@@ -131,6 +132,8 @@ class NativeEnergy:
         keys = {'energy_sources', 'device_consumption'}
         if not self._legacy:
             keys.add('device_consumption_water')
+        if self._b3:
+            keys.add('device_consumption_gas')
         if set(after) - keys:
             raise PersistenceError('energy_schema_changed')
         # Validate with the installed HA schemas without adding optional defaults
@@ -151,7 +154,7 @@ class NativeEnergy:
             if projected != after.get('energy_sources', []):
                 raise PersistenceError('energy_generated_identity_requires_plan')
         moves = generated_cost_moves(before.value, after)
-        if moves and not self.allow_generated_costs:
+        if moves and (not self.allow_generated_costs or self._b3):
             raise PersistenceError('energy_generated_cost_unsupported')
         for old, _ in moves:
             self._generated_cost(old, old)
@@ -205,7 +208,7 @@ class NativeEnergy:
         from .history_guard import NativeHistoryGuard
         from .recorder_guard import NativeRecorderGuard
         moves = generated_cost_moves(before, after)
-        if moves and not self.allow_generated_costs:
+        if moves and (not self.allow_generated_costs or self._b3):
             raise PersistenceError('energy_generated_cost_unsupported')
         if not moves:
             return []
@@ -240,7 +243,7 @@ class NativeEnergy:
             if current.revision == prepared.after_revision:
                 return
             moves = generated_cost_moves(current.value, prepared.after)
-            if moves and (not self.allow_generated_costs or type(cost_preimage) is not list
+            if moves and (self._b3 or not self.allow_generated_costs or type(cost_preimage) is not list
                           or before_cost_effect is None
                           or [(row.get('before_source'), row.get('after_source')) for row in cost_preimage] != list(moves)):
                 raise PersistenceError('energy_generated_cost_preimage_required')

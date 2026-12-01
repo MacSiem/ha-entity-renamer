@@ -191,6 +191,55 @@ test('apply sends only retained identity once and refreshes registry plus journa
   f.card._finishMigration();assert.equal(f.card._renameQueue.length,0);assert.equal(f.card._migration,null);
 });
 
+for (const language of ['en', 'pl']) test(`result and finish preserve exact coverage and history limits ${language}`, async t => {
+  const f=await fixture(t,language);const source='<img src=x>';const reason='<svg/onload=alert(1)>';
+  f.review.dependencies.coverage=[{source,status:'UNKNOWN',reason,blockers:['<blocked>']},
+    {source:'denied',status:'DENIED',reason:'specific_denial',blockers:[]},
+    {source:'external',status:'UNKNOWN',reason:'external_consumers_not_enumerated',blockers:[]},
+    {source:'known',status:'COMPLETE',reason:'verified',blockers:[]}];
+  await f.card._prepareMigration();await f.card._applyMigration();
+  let result=f.card.shadowRoot.querySelector('.apply-result');assert.equal(f.card._migration.stage,'applied');
+  assert.ok(result.textContent.includes(source));assert.ok(result.textContent.includes(reason));assert.ok(result.textContent.includes('<blocked>'));
+  assert.ok(result.textContent.includes('specific_denial'));
+  assert.equal(result.querySelector('img,svg'),null);assert.ok(!result.textContent.includes('known —'));
+  assert.match(result.textContent,language==='pl'?/nie potwierdza niezależnie zachowania historii Recorder i statystyk/:/does not independently confirm preservation of Recorder history and statistics/);
+  assert.match(result.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
+  f.card._finishMigration();let summary=f.card.shadowRoot.querySelector('.msg');assert.ok(summary.textContent.includes(source));assert.ok(summary.textContent.includes(reason));
+  assert.equal(summary.querySelector('img,svg'),null);assert.match(summary.textContent,language==='pl'?/powrotu nowych próbek/:/return of new samples/);
+  assert.match(summary.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
+  assert.equal(f.card._renameQueue.length,0);assert.equal(writes(f).length,1);
+  f.card.hass={...f.hass,user:{id:'another',is_admin:true}};assert.equal(f.card.shadowRoot.textContent.includes(source),false);
+});
+
+for (const language of ['en', 'pl']) test(`prewrite refusal reports unavailable specific reason after Finish ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._applyMigration();assert.equal(f.card._migration.stage,'refused');
+  const reason=language==='pl'?/Serwer nie podał konkretnego powodu tej odmowy/:/server did not provide a specific reason for this refusal/;
+  assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);f.card._finishMigration();
+  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(f.card._renameQueue.length,1);
+});
+
+for (const language of ['en', 'pl']) test(`source refusal requires independent prewrite inspection ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/apply']=()=>Promise.reject({code:'apply_source_runtime_unqualified'});
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'unknown'});
+  const reason=language==='pl'?/Nie udało się potwierdzić źródeł Home Assistant użytych do przygotowania planu/:/Home Assistant sources used to prepare the plan could not be verified/;
+  await f.card._applyMigration();assert.equal(f.card._migration.stage,'unknown');assert.doesNotMatch(f.card.shadowRoot.textContent,reason);
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._inspectMigration();assert.equal(f.card._migration.stage,'refused');assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);
+  f.card._finishMigration();assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(writes(f).length,1);
+});
+
+for (const language of ['en', 'pl']) test(`validated refusal details use the same renderer after Finish ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._applyMigration();f.card._migration.scriptTriggerDetails={automation:'automation.example',script:'script.example'};
+  f.card.render();const before=f.card.shadowRoot.querySelector('.apply-result').textContent;
+  f.card._finishMigration();const after=f.card.shadowRoot.querySelector('.msg').textContent;
+  for(const value of ['automation.example','script.example',language==='pl'?'obserwuje stan tego skryptu':'monitors this script’s state']) {assert.ok(before.includes(value));assert.ok(after.includes(value));}
+});
+
 test('lost apply response uses status/inspect only, retaining unknown and locking queue',async t=>{
   const f=await fixture(t);await f.card._prepareMigration();
   f.handlers['ha_entity_renamer/apply']=()=>Promise.reject(new Error('lost response'));

@@ -24,7 +24,7 @@ class DiscoveryWebsocketTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.discover = AsyncMock(return_value=SimpleNamespace(summary=lambda: self.result))
         self.runtime.preview = AsyncMock(return_value=self.result)
 
-    async def call(self, name):
+    async def call(self, name, **payload):
         class Connection:
             def __init__(self, user):
                 self.user, self.output, self.done = user, None, asyncio.Event()
@@ -40,7 +40,7 @@ class DiscoveryWebsocketTests(unittest.IsolatedAsyncioTestCase):
         connection = Connection(self.user)
         handler = getattr(self.ws, 'ws_' + name)
         message = {'id': 1, 'type': 'ha_entity_renamer/' + name,
-                   'proposal': {'entities': []}}
+                   'proposal': {'entities': []}, **payload}
         handler(self.f.hass, connection, message)
         await asyncio.wait_for(connection.done.wait(), timeout=3)
         return connection.output
