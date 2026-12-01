@@ -3684,7 +3684,7 @@ class HAEntityRenamer extends HTMLElement {
     if (!m || m.busy || !['applied', 'restored', 'refused'].includes(m.stage) || m.restoreConsent || !this._migrationCurrent(m)) return;
     if (!m.recoveredIdentity && m.stage !== 'refused') { this._renameQueue = []; this._deviceRenameQueue = {}; this._impactResults = null; }
     if (m.lifecycleEntry) this._recoveryCardScope?.entries.delete(m.lifecycleEntry);
-    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails, applyRefusalCode: m.applyRefusalCode}};
+    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails, refusalCode: m.refusalCode, applyRefusalCode: m.applyRefusalCode}};
     this._migration = null; this.render();
   }
 
@@ -3734,6 +3734,7 @@ class HAEntityRenamer extends HTMLElement {
   }
 
   _renderApplyRefusalReason(m) {
+    if (m.refusalCode === 'unsupported_powercalc_scope') return `<p>${this._migrationText('Powercalc is loaded and its dependencies cannot be verified for this plan.', 'Powercalc jest załadowany i nie można sprawdzić jego zależności dla tego planu.')}</p>`;
     if (m.applyRefusalCode === 'apply_source_runtime_unqualified') return `<p>${this._migrationText('The Home Assistant sources used to prepare the plan could not be verified.', 'Nie udało się potwierdzić źródeł Home Assistant użytych do przygotowania planu.')}</p>`;
     return !m.refusalDetails && !m.scriptTriggerDetails ? `<p>${_esc(this._refusalReasonUnavailable())}</p>` : '';
   }

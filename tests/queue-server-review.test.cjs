@@ -1151,3 +1151,18 @@ test('confirmed inspection and unavailable journal remain distinct in both langu
     assert.doesNotMatch(text,/State: unavailable|Stan: niedostępny/);
   }
 });
+
+for (const language of ['en', 'pl']) test(`Powercalc refusal gives a manual step before any write ${language}`, async t => {
+  const f = await fixture(t, language);
+  f.handlers['ha_entity_renamer/prepare'] = () => Promise.reject({code:'unsupported_powercalc_scope'});
+  await f.card._prepareMigration();
+  const dialog = f.card.shadowRoot.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, language === 'pl' ? /Powercalc jest załadowany.*Niczego nie zastosowano/s : /Powercalc is loaded.*Nothing was applied/s);
+  assert.match(dialog.textContent, language === 'pl' ? /Ręcznie sprawdź konfigurację Powercalc/ : /Manually check the Powercalc configuration/);
+  assert.equal(f.card.shadowRoot.getElementById('applyMigration'), null);
+  assert.equal(writes(f).length, 0);
+  f.card._finishMigration();
+  const summary = f.card.shadowRoot.querySelector('.msg').textContent;
+  assert.match(summary, language === 'pl' ? /Powercalc jest załadowany/ : /Powercalc is loaded/);
+  assert.match(summary, language === 'pl' ? /Ręcznie sprawdź konfigurację Powercalc/ : /Manually check the Powercalc configuration/);
+});

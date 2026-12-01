@@ -279,6 +279,8 @@ async def ws_prepare(hass, connection, message):
                 ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
             'template_forward_powercalc_scope_unsupported':
                 ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
+            'template_state_server_powercalc_source_unqualified':
+                ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
             'template_state_server_template_requires_reference_parser':
                 ('unsupported_template_reference', 'A Template reference could not be safely interpreted'),
             'template_state_server_affected_unsupported_family':
@@ -289,6 +291,12 @@ async def ws_prepare(hass, connection, message):
         connection.send_error(message['id'], code, text)
     except Exception as error:
         _log_prepare_failure(error)
+        if type(error) is ValueError and error.args in (
+                ('powercalc_core_inventory_layout_unsupported',),
+                ('powercalc_binding_vendor_core_pair_unverified',)):
+            connection.send_error(message['id'], 'unsupported_powercalc_scope',
+                                  'Powercalc is loaded and its dependencies cannot be verified for this plan')
+            return
         unavailable = type(error) is ValueError and error.args == ('recovery_runtime_unavailable',)
         connection.send_error(message['id'], 'unavailable' if unavailable else 'prepare_unavailable',
                               'The rename review could not be verified')

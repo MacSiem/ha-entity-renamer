@@ -85,6 +85,14 @@ def _subentries(saved, current):
     if set(current)!=seen: _fail()
 
 def bind_source_consumer(native, plans):
+    """Existing admission used by forward activation; its versions stay unchanged."""
+    return _bind_source_consumer(native, plans, discovery_b3=False)
+
+def bind_discovery_source_consumer(native, plans):
+    """Read-only discovery may inspect the b3 Store; never admit activation."""
+    return _bind_source_consumer(native, plans, discovery_b3=True)
+
+def _bind_source_consumer(native, plans, *, discovery_b3):
     """Bind complete server source and consumer inventory with exact JSON semantics.
 
     Inputs come from the bounded native discovery parser and helper inventory.
@@ -92,7 +100,8 @@ def bind_source_consumer(native, plans):
     and managers after awaiting other sources. No generated completeness claims.
     """
     try:
-        if (native.version not in ('2025.6.0','2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') or
+        if (native.version not in ('2025.6.0','2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1')
+            and not (discovery_b3 and native.version == '2026.12.0b3')) or (
             type(native.files) is not tuple or len(native.files)!=3 or
             type(plans) is not tuple):
             _fail()
