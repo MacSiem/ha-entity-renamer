@@ -55,10 +55,10 @@ class NativeEmptySceneFence:
         from homeassistant.helpers.entity_platform import EntityPlatform
         from .native_unload_code_proof import prove_methods
         pins = {
-            'components/scene/__init__.py': '9c55a1fc90334a8df912d41114bdccab8ef496e1881e85284e0522c5a04146db',
-            'components/homeassistant/scene.py': '24f990e1e34343beed5726e9c91d0044e9ac7203bcea183a210cf3e692a09005',
-            'helpers/entity_component.py': '2e40f1d26eeb4b4653e5815c29a6a3ef5bcb48c3423221106cea62cc48e8ac80',
-            'helpers/entity_platform.py': '1355ba513e7f23e51a42741c11fc88aea26bcd143428841a1703f892f886382b',
+            'components/scene/__init__.py': 'a72d27993479aaf57145e72063044713422cd7f4fb316c01341a2ad86b9e3091',
+            'components/homeassistant/scene.py': '5b775cb2f508436df70b9bbdcb69b40f708d782441375d4780b96b75d742f35b',
+            'helpers/entity_component.py': '93586d2486e33b6f2f987f5cf163caeda700bf00a42f91b9dd3134c7a7efd9bf',
+            'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
         }
         refs = ((scene, 'async_setup'), (homeassistant_scene, 'async_setup_platform'),
                 (EntityComponent, 'async_setup'), (EntityPlatform, 'async_setup'),
