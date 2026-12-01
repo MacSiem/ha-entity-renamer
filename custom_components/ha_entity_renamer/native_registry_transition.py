@@ -23,7 +23,8 @@ MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 _SCHEMAS = {'2025.6.0': {'entity': (1, 17), 'device': (1, 9)},
             '2026.10.2': {'entity': (1, 23), 'device': (3, 4)}, '2026.10.4': {'entity': (1, 23), 'device': (3, 4)},
             '2026.11.0': {'entity': (1, 24), 'device': (3, 4)},
-            '2026.11.1': {'entity': (1, 24), 'device': (3, 4)}}
+            '2026.11.1': {'entity': (1, 24), 'device': (3, 4)},
+            '2026.12.0b3': {'entity': (1, 24)}}
 
 
 class RegistryTransitionError(ValueError):
@@ -147,7 +148,7 @@ def _document(raw, kind, version):
             or type(doc['data']) is not dict):
         _fail('registry_transition_schema_invalid')
     lists = ['entities', 'deleted_entities'] if kind == 'entity' else ['devices', 'deleted_devices']
-    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
         if kind == 'entity' and type(doc['data'].get('settings')) is not dict:
             _fail('registry_transition_schema_invalid')
         if kind == 'device':
@@ -258,7 +259,7 @@ def validate_registry_transition(source_raw, result_raw, prepared, *, version,
     """
     digest = prepared_registry_digest(prepared)
     if (type(version) is not str or version not in _SCHEMAS
-            or prepared.kind not in ('entity', 'device')
+            or prepared.kind not in _SCHEMAS.get(version, {})
             or type(prepared.identity) is not str or not prepared.identity
             or type(direction) is not str or direction not in ('forward', 'reverse')):
         _fail('registry_transition_scope_invalid')
@@ -281,6 +282,11 @@ def validate_registry_transition(source_raw, result_raw, prepared, *, version,
         after = _loads(prepared.after_json.encode('utf-8'))
     except UnicodeError:
         _fail('registry_transition_preparation_invalid')
+    if version == '2026.12.0b3' and (type(before) is not dict or type(after) is not dict
+            or before.get('platform') in ('script', 'automation')
+            or powercalc_group_effect is not False or before.keys() != after.keys()
+            or {k for k in before if not _equal(before[k], after[k])} != {'entity_id'}):
+        _fail('registry_transition_scope_invalid')
     script_unique_move = prepared.kind == 'entity' and _native_script_unique_move(before, after)
     allowed = ({'entity_id', 'name', 'unique_id', 'previous_unique_id'} if script_unique_move else
                {'entity_id', 'name'} if prepared.kind == 'entity' else {'name_by_user'})
