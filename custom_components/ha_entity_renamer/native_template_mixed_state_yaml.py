@@ -140,12 +140,11 @@ class _MixedStateYAMLHooks(_TemplateStateYAMLHooks):
         if _script_prefix_composition(observer.composition):
             observer.dependents.phases.check()
             return
-        from .native_template_yaml_server import _controlled_reload
         for domain in ('script', 'automation'):
             if domain not in self.change.receipt.changed_domains:
                 continue
             await self.checkpoint()
-            if domain == 'automation' and not _controlled_reload(observer.composition):
+            if domain == 'automation' and getattr(observer, 'automation_lifecycle', None) is not None:
                 await observer.automation_lifecycle.stage()
             else:
                 phases = observer.dependents.phases

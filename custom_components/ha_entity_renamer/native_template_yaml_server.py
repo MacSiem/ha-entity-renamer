@@ -66,6 +66,16 @@ def _controlled_reload(value):
             or type(value) is ExternalStateComposition and value.controlled_reload)
 
 
+def _plain_idle_controlled(session):
+    from homeassistant.const import __version__
+    from .native_template_state_composition import ControlledReloadComposition
+    selected = [change for change in session.registry_changes if change.mapping]
+    return (__version__ == '2026.11.1' and type(session.composition) is ControlledReloadComposition
+            and 'automation' in session.receipt.changed_domains and len(session.mapping) == 1
+            and len(selected) == 1 and selected[0].before.get('platform') not in ('automation', 'script', 'template')
+            and 'powercalc' not in session.hass.config.components)
+
+
 def _script_prefix_composition(value):
     from .native_script_program_composition import ScriptTemplateStateComposition
     from .native_automation_program_composition import AutomationTemplateStateComposition
@@ -770,10 +780,11 @@ class NativeTemplateYAMLServer:
         await self._fresh_stores(None)
         await self._common(False, initial=True)
         from .controlled_script_composition import ControlledScriptComposition, is_controlled_script
-        if (_controlled_reload(self.composition) and ('automation' in self.receipt.changed_domains
+        idle_controlled = _plain_idle_controlled(self)
+        if (not idle_controlled and _controlled_reload(self.composition) and (('automation' in self.receipt.changed_domains
                 or (is_controlled_script(self.composition) and self.hass.data.get('automation') is not None)
                 or any(change.mapping and change.before.get('platform') == 'automation'
-                       for change in self.registry_changes))):
+                       for change in self.registry_changes)))):
             from .native_automation_transition import NativeAutomationTransition
             transition = NativeAutomationTransition(self.hass, allow_running=True)
             await transition.prepare_preserving_enabled()
@@ -781,7 +792,7 @@ class NativeTemplateYAMLServer:
             self.observer.controlled_automation = transition
             self._scope()
         if (_mixed_composition(self.composition) and not _script_prefix_composition(self.composition)
-                and not _controlled_reload(self.composition)):
+                and (not _controlled_reload(self.composition) or idle_controlled)):
             from .journal import Record
             from .native_automation_lifecycle import NativeAutomationLifecycle
             # Persist the ordinary operation BEFORE any native detach, as in
@@ -1256,10 +1267,19 @@ class NativeTemplateYAMLServer:
         else:
             await self._terminal(self.record, rollback=False)
         from .controlled_script_composition import ControlledScriptComposition, is_controlled_script
-        if (_controlled_reload(self.composition) and ('automation' in self.receipt.changed_domains
+        idle_controlled = _plain_idle_controlled(self)
+        from .native_template_state_composition import ControlledReloadComposition
+        if type(self.composition) is ControlledReloadComposition:
+            from .native_automation_lifecycle import _key
+            # Old completed controlled operations have no lifecycle root.
+            has_root = self.receipt_store.read(_key(self.operation_id,
+                self.plan.fingerprint, 'forward', 'root')) is not None
+            _need(not has_root or idle_controlled, 'automation_lifecycle_scope_unsupported')
+            idle_controlled = has_root and idle_controlled
+        if (not idle_controlled and _controlled_reload(self.composition) and (('automation' in self.receipt.changed_domains
                 or (is_controlled_script(self.composition) and self.hass.data.get('automation') is not None)
                 or any(change.mapping and change.before.get('platform') == 'automation'
-                       for change in self.registry_changes))):
+                       for change in self.registry_changes)))):
             from .native_automation_transition import NativeAutomationTransition
             transition = NativeAutomationTransition(self.hass, allow_running=True)
             await transition.prepare_preserving_enabled()
@@ -1267,7 +1287,7 @@ class NativeTemplateYAMLServer:
             self.observer.controlled_automation = transition
             self._scope()
         if (_mixed_composition(self.composition) and not _script_prefix_composition(self.composition)
-                and not _controlled_reload(self.composition)):
+                and (not _controlled_reload(self.composition) or idle_controlled)):
             from .native_automation_lifecycle import NativeAutomationLifecycle
             self.automation_lifecycle = NativeAutomationLifecycle(self, 'rollback')
             self.observer.automation_lifecycle = self.automation_lifecycle
