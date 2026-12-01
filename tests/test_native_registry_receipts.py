@@ -521,7 +521,7 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                        f['plan'], f['receipt'], f['digests'])
 
     async def test_foreign_device_drift_remains_closed_at_durable_boundaries(self):
-        """P2 gap: no unrelated device delta is authenticated by this chain yet.
+        """Older schemas and in-flight device deltas remain fail closed.
 
         Exercise independent add/update/remove before intent and between intent
         and readback, including a device mutation in the same registry. Reopen
@@ -641,6 +641,16 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                 stable = context(f, 0, ['verified', 'pending', 'pending'])
                 fresh.expected(stable, result)
                 self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
+
+    async def test_foreign_device_event_rejects_unqualified_plan_options(self):
+        for field, value in (('required_scopes', ('registry', 'yaml')),
+                             ('verification_adapters', ('registry', 'yaml'))):
+            with self.subTest(field=field):
+                f = await fixture(version='2026.11.1')
+                f['chain'].plan = replace(f['plan'], **{field: value})
+                with self.assertRaisesRegex(receipts.RegistryReceiptError, 'foreign_device_scope_invalid'):
+                    await f['chain'].accept_foreign_device_before_first_intent(object(), guard=lambda: None)
+                self.assertEqual(len(f['store'].rows), 1)
 
     async def test_lost_save_ack_poisons_existing_prepared_store_fresh_reads_only(self):
         for lost_at in ('intent', 'receipt'):
