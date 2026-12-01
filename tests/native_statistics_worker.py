@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import time
 import traceback
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from homeassistant.core import HomeAssistant
 from homeassistant import loader
@@ -268,16 +268,18 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     async def read(entity_id):
         await guard.snapshot(mapping)
         return await recorder.async_add_executor_job(read_history, recorder, entity_id)
-    async def wait_long(entity_id, previous_count, stage):
-        report(stage, full_test='PENDING')
-        deadline = time.monotonic() + 3900
-        while time.monotonic() < deadline:
-            data = await read(entity_id)
-            if len(data['long']) > previous_count:
-                return data
-            await asyncio.sleep(10)
-        raise HarnessUnknown('natural_hourly_statistics_not_observed')
-    before = await wait_long(old, 0, 'waiting_historical_hour')
+    # Invoke the same native Recorder compiler on explicit, ordered future
+    # periods. Values and state rows are real; statistics period timestamps
+    # are synthetic so this is not evidence of the wall-clock scheduler.
+    from homeassistant.components.recorder.statistics import compile_statistics
+    first_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    async def compile_hour(hour):
+        for start in (hour, hour + timedelta(minutes=55)):
+            assert await recorder.async_add_executor_job(compile_statistics, recorder, start, False)
+        await guard.snapshot(mapping)
+    report('compiling_baseline', full_test='PENDING', statistics_periods='synthetic_future')
+    await compile_hour(first_hour)
+    before = await read(old)
     assert before['state_meta'] and before['stat_meta'] and before['short'] and before['long']
     assert any(row['state'] == '42' for row in before['states'])
     assert before['long'][-1]['state'] == 42
@@ -294,7 +296,10 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     assert (await read(old)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
     meter._attr_native_value = 45
     meter.async_write_ha_state()
-    updated = await wait_long(new, len(moved['long']), 'waiting_new_hour')
+    await guard.snapshot(mapping)
+    report('compiling_new_sample', full_test='PENDING')
+    await compile_hour(first_hour + timedelta(hours=1))
+    updated = await read(new)
     assert_migrated(before, updated, new)
     assert any(row['state'] == '45' for row in updated['states'][len(before['states']):])
     assert updated['long'][-1]['state'] == 45
@@ -308,7 +313,8 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     assert (await read(new)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
     assert meter.entity_id == old and registry.async_get(old).id == entry.id
     LATE_EVIDENCE.update(restored=restored, stage='complete')
-    report('passed', full_test='passed', real_clock=True, native_long_term_new_sample=True,
+    report('passed', full_test='passed', real_state_timestamps=True,
+           statistics_periods='synthetic_future', native_long_term_new_sample=True,
            historical_states_and_statistics_preserved=True, inverse_preserved=True)
 
 
