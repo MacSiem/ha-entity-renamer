@@ -1101,16 +1101,44 @@ class NativeTemplateYAMLServer:
             obj._scope()
             bind_sources = (obj.consumers.bind_prefix_sources if _script_prefix_composition(obj.composition)
                             else obj.consumers.bind_sources)
-            await bind_sources(obj.receipt, obj.evidence, guard=obj._scope)
+            from .native_template_state_composition import TemplateStateComposition
+            narrow = (cls is NativeTemplateStateServer and standard
+                      and obj.receipt.version == '2026.11.1'
+                      and type(obj.composition) is TemplateStateComposition
+                      and obj.receipt.changed_domains == ('template',))
+            accepted = None
+            writer = None
+            if narrow:
+                obj.receipt_store = native_registry_receipt_store(hass, obj.preparations)
+                await obj.receipt_store.initialize()
+                obj._scope()
+                readonly = RegistryReceiptChain.reopen(obj.receipt_store, operation_id, plan,
+                                                       obj.receipt, obj.digests)
+                state = readonly.reconstruct_inputs()
+                _need(not readonly.writable and readonly.active is None
+                      and state.head == readonly.root_digest, 'pristine_review_required')
+                writer = RegistryReceiptChain(obj.receipt_store, operation_id, plan, obj.receipt, obj.digests)
+                _need(writer.root == readonly.root and writer.root_digest == readonly.root_digest
+                      and writer.reconstruct_inputs().same_evidence(state), 'head_changed')
+                writer.writable = True
+                if writer._template_preintent_foreign_eligible(0):
+                    if await writer.accept_foreign_device_before_first_intent(hass, guard=obj._scope):
+                        state = writer.reconstruct_inputs()
+                        accepted = state
+            if accepted is None:
+                await bind_sources(obj.receipt, obj.evidence, guard=obj._scope)
+            else:
+                await bind_sources(obj.receipt, obj.evidence, guard=obj._scope, input_state=accepted)
             obj._scope()
-            obj.receipt_store = native_registry_receipt_store(hass, obj.preparations)
-            await obj.receipt_store.initialize()
-            obj._scope()
-            readonly = RegistryReceiptChain.reopen(obj.receipt_store, operation_id, plan,
-                                                   obj.receipt, obj.digests)
-            state = readonly.reconstruct_inputs()
-            _need(not readonly.writable and readonly.active is None
-                  and state.head == readonly.root_digest, 'pristine_review_required')
+            if not narrow:
+                obj.receipt_store = native_registry_receipt_store(hass, obj.preparations)
+                await obj.receipt_store.initialize()
+                obj._scope()
+                readonly = RegistryReceiptChain.reopen(obj.receipt_store, operation_id, plan,
+                                                       obj.receipt, obj.digests)
+                state = readonly.reconstruct_inputs()
+                _need(not readonly.writable and readonly.active is None
+                      and state.head == readonly.root_digest, 'pristine_review_required')
             obj.chain = readonly
             if external_plan:
                 await obj._bind_external_consumers()
@@ -1142,10 +1170,12 @@ class NativeTemplateYAMLServer:
             await obj._fresh_stores(None)
             await obj._common(False, initial=True)
             # Admission constructs a separate writer; the reader stays readonly.
-            writer = RegistryReceiptChain(obj.receipt_store, operation_id, plan, obj.receipt, obj.digests)
-            _need(writer.root == readonly.root and writer.root_digest == readonly.root_digest
-                  and writer.reconstruct_inputs().same_evidence(state), 'head_changed')
-            writer.writable = True
+            if writer is None:
+                writer = RegistryReceiptChain(obj.receipt_store, operation_id, plan, obj.receipt, obj.digests)
+                _need(writer.root == readonly.root and writer.root_digest == readonly.root_digest,
+                      'head_changed')
+                writer.writable = True
+            _need(writer.reconstruct_inputs().same_evidence(state), 'head_changed')
             obj.chain = writer
             retained = _retained_powercalc_preparation_fence(obj, obj.plan.native_inputs)
             if retained is not None:
