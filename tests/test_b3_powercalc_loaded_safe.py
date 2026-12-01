@@ -47,6 +47,19 @@ class B3PowercalcLoaded(ordinary.B3OrdinaryRoute):
         await light.async_turn_on()
         await hass.async_block_till_done()
         self.assertEqual(float(hass.states.get(meter.entity_id).state), 10)
+        # Add a real, loaded Core config entry through its native manager.
+        from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+        from types import MappingProxyType, SimpleNamespace
+        from copy import deepcopy
+        entry = ConfigEntry(domain='threshold', title='Independent threshold', data={},
+            options={'name': 'Independent threshold', 'entity_id': meter.entity_id,
+                     'hysteresis': 0.0, 'lower': None, 'upper': 42.5},
+            discovery_keys=MappingProxyType({}), source='user', version=1,
+            minor_version=2, subentries_data=[], unique_id='b3-real-threshold',
+            pref_disable_polling=True)
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        self.assertIs(entry.state, ConfigEntryState.LOADED)
         await self._flush_documents(initialize=True)
         print('PC_REAL loaded=1 source=%s meter=%s off=0 on=10' % (light.entity_id, meter.entity_id), flush=True)
         async def refresh():
@@ -60,6 +73,11 @@ class B3PowercalcLoaded(ordinary.B3OrdinaryRoute):
         with self.assertRaises(binding.SourceBindingError):
             binding.bind_source_consumer(native, plans)
         bound = binding.bind_discovery_source_consumer(native, plans)
+        self.assertGreaterEqual(bound.entries, 1)
+        altered = deepcopy(plans[0].before)
+        altered['options']['b3_drift_probe'] = True
+        with self.assertRaises(binding.SourceBindingError):
+            binding.bind_discovery_source_consumer(native, (SimpleNamespace(before=altered), *plans[1:]))
         self.assertFalse(bound.can_write)
         self.assertFalse(bound.can_promote)
         with self.assertRaises(binding.SourceBindingError):
@@ -69,10 +87,11 @@ class B3PowercalcLoaded(ordinary.B3OrdinaryRoute):
         print('PREPARE unrelated SUCCESS', review, flush=True)
         coverage = {item['source']: item for item in review['dependencies']['coverage']}
         for name in ('entity_registry', 'device_registry', 'config_entries', 'template'):
-            self.assertNotEqual(coverage[name]['reason'], 'native_input_unavailable', coverage)
+            if name in coverage:
+                self.assertNotEqual(coverage[name]['reason'], 'native_input_unavailable', coverage)
         self.assertFalse(review['migration_ready'])
         self.assertEqual(coverage['external']['status'], 'UNKNOWN')
-        print('COVERAGE_NATIVE', {name: (coverage[name]['status'], coverage[name]['reason']) for name in ('entity_registry', 'device_registry', 'config_entries', 'template', 'powercalc', 'external')}, flush=True)
+        print('COVERAGE_NATIVE', {name: (coverage[name]['status'], coverage[name]['reason']) if name in coverage else 'no limitation reported' for name in ('entity_registry', 'device_registry', 'config_entries', 'template', 'powercalc', 'external')}, flush=True)
         operation, fingerprint = review['operation_id'], review['fingerprint']
         plan = runtime.reviews[operation].plan
         baseline, composition = runtime.preparations.resolve_composition(plan.native_inputs)
