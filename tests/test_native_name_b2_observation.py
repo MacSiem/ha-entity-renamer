@@ -58,7 +58,7 @@ class NativeActiveNameObservationTests(unittest.IsolatedAsyncioTestCase):
         import test_native_helper_quiescence as setup
         if __version__ not in ('2026.11.1', '2026.12.0b2'):
             self.skipTest('paired Core versions')
-        f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_write_setup')
+        f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_mutations_setup_and_reverse')
         await f.asyncSetUp()
         self.addAsyncCleanup(f.doAsyncCleanups)
         hass = f.f.hass
