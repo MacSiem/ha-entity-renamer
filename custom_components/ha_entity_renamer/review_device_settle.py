@@ -1,6 +1,7 @@
 """Qualify a bounded, read-only replan after a native DeviceRegistry save."""
 from dataclasses import asdict
 from hashlib import sha256
+import logging
 
 from .native_input_baseline import _KEYS, _json, _loads
 from .transaction import Refused
@@ -14,6 +15,7 @@ _DEVICE_FIELDS = frozenset('''area_id config_entry_id config_subentry_id configu
     sw_version via_device_id disabled_by_undefined
     orphaned_timestamp domain'''.split())
 _DEVICE_LINKS = ('via_device_id', 'parent_device_id', 'composite_device_id')
+_LOGGER = logging.getLogger(__name__)
 
 
 class ReplanReviewDeviceSettle(Exception):
@@ -127,11 +129,25 @@ def _preparation_image(session, native):
         if path != '.storage' or row[0] != _KEYS[1]), names)
         for path, entries, names in receipt.source_directories)
     selected = tuple(asdict(change) for change in session.registry_changes)
-    steps = tuple((step.adapter, step.identity, step.before_revision, step.after_revision)
+    # YAML step identity and the candidate program seal include the full
+    # receipt. Compare the checked YAML bytes and semantics from both plans.
+    steps = tuple((step.adapter, None if step.adapter == 'yaml' else step.identity,
+                   step.before_revision, step.after_revision)
                   for step in session.plan.steps)
-    return (_json(validation), _json(selected), steps, composition.state_config_program.sha256,
-            _json(composition.source_history), _json(composition.consumer_history),
-            session.consumers.native.observed, session.consumers.runtime_sample)
+    program = composition.state_config_program
+    return {
+        'validation': _json(validation),
+        'registry_changes': _json(selected),
+        'steps': steps,
+        'yaml_plan': composition.yaml_plan,
+        'yaml_sources': (composition.original_sources, composition.candidate_sources.sources),
+        'yaml_program': (program.original_json, program.candidate_json, program.mapping,
+                         program.physical_keys, program.source_locations, program.variable_locators_json),
+        'source_history': _json(composition.source_history),
+        'consumer_history': _json(composition.consumer_history),
+        'native_consumers': session.consumers.native.observed,
+        'runtime_consumers': session.consumers.runtime_sample,
+    }
 
 
 class ReviewDeviceSettle:
@@ -147,8 +163,15 @@ class ReviewDeviceSettle:
         self.native = observed
 
     def check(self, session):
-        if self.expected is not None and self.preparation != _preparation_image(session, self.native):
-            raise Refused('review_native_settle_changed')
+        if self.expected is None:
+            return
+        current = _preparation_image(session, self.native)
+        if current == self.preparation:
+            return
+        changed = tuple(key for key, value in self.preparation.items()
+                        if current is None or value != current[key])
+        _LOGGER.warning('Scoped Review preparation changed: %s', ','.join(changed))
+        raise Refused('review_native_settle_changed')
 
     def replan(self, session, observed):
         self.check(session)
