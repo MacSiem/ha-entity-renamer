@@ -120,6 +120,17 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(stamp.before_json).get('modified_at'),
                 json.loads(stamp.after_json).get('modified_at'))
             await chain.complete(intent, context, before, after, mutation=stamp, audit=audit)
+            if foreign is not None and (not active or direction == foreign_direction
+                                        or foreign_direction == 'forward'):
+                device_rows = json.loads(after[1].raw)['data']
+                surviving = [row for row in device_rows['devices'] if row['id'] == foreign.id]
+                if kind == 'remove':
+                    self.assertFalse(surviving)
+                    self.assertTrue(any(row['id'] == foreign.id for row in device_rows['deleted_devices']))
+                else:
+                    self.assertEqual(len(surviving), 1)
+                    self.assertEqual(surviving[0]['name'],
+                                     'Changed independently' if kind == 'update' else 'Unrelated')
             if owned_device:
                 self.assertEqual(io.document('device'), json.loads(after[1].raw)['data'])
                 foreign_document = io.document('device')
@@ -188,7 +199,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(nr.RegistryConflict, 'identity_missing_or_ambiguous'):
             bridge._fresh(change, before, lambda: None)
 
-    async def _coordinator_checks_both_intents_at_native_boundary(self, active=False, later=False):
+    async def _coordinator_checks_both_intents_at_native_boundary(self, active=False, later=False,
+                                                                   active_device=False):
         f, m = self.f, self.modules
         rr, nr, observation, prep, journal, tx = (m[name] for name in (
             'native_registry_receipts', 'native_registry', 'native_input_observation',
@@ -270,7 +282,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                              'registry_intent')
             calls.append((change.identity, durable.direction))
             mutation = original_mutate(change, target)
-            if active and durable.direction == 'forward' and not foreign:
+            if (active and durable.direction == 'forward' and not foreign
+                    and (not active_device or change.kind == 'device')):
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-active')}, name='Unrelated'))
                 f.hass.async_create_task(f.device._store.async_save(f.device._data_to_save()))
@@ -311,6 +324,12 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         if __version__ != '2026.11.1':
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True)
+
+    async def test_actual_coordinator_active_owned_device_with_foreign_device(self):
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('Core 11.1 only')
+        await self._coordinator_checks_both_intents_at_native_boundary(active=True, active_device=True)
 
     async def test_actual_coordinator_foreign_device_between_owned_effects(self):
         from homeassistant.const import __version__
