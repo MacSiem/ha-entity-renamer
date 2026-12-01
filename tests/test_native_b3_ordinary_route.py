@@ -4,12 +4,36 @@ import test_native_template_yaml_server as fixture
 
 
 class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
+    async def _before_start(self, hass, root):
+        # Qualify this isolated recorder/HTTP fixture for exactly b3 without
+        # extending the callback qualification of other native test classes.
+        import socket
+        from homeassistant import auth
+        from homeassistant.const import __version__
+        from homeassistant.helpers.recorder import async_initialize_recorder
+        from homeassistant.setup import async_setup_component
+        self.assertEqual(__version__, '2026.12.0b3')
+        async_initialize_recorder(hass)
+        self.assertTrue(await async_setup_component(hass, 'recorder', {'recorder': {
+            'db_url': 'sqlite:///' + str(root / 'fixture.db'), 'commit_interval': 0,
+            'auto_purge': False, 'auto_repack': False}}))
+        hass.auth = await auth.auth_manager_from_config(hass, [], [])
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        self.assertTrue(await async_setup_component(hass, 'http', {'http': {
+            'server_host': '127.0.0.1', 'server_port': port}}))
+        from homeassistant.components.config import automation, script, scene
+        for editor in (automation, script, scene):
+            self.assertTrue(editor.async_setup(hass))
+
     async def test_b3_review_apply_fresh_inverse(self):
         from homeassistant.const import __version__
         self.assertEqual(__version__, "2026.12.0b3")
         runtime, mapping, uuids, original, factory, refresh, review = await self._prepared_review()
         operation, plan, original_json, composition = review
         hass = self.f.hass
+        self.assertEqual(composition.state_config_program.sha256, composition.coverage_sha256)
         for value in (5, 7):
             await self.stimulus(value)
 
@@ -30,6 +54,8 @@ class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
         self.assertEqual(result.status, 'applied')
         for old, new in mapping.items():
             self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
+        for value in (5, 7):
+            await self.stimulus(value)
         inspected = await runtime.recovery_inspect(hass, operation, plan.fingerprint,
             guard=lambda: None, refresh=refresh)
         self.assertTrue(inspected['eligible'])
