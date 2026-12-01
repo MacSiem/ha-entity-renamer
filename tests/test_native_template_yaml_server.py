@@ -132,6 +132,8 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             io_type = self.module('native_registry').NativeRegistryIO
             if not source_consumers:
                 for cls, name in ((self.module('native_registry_transaction').ReceiptedRegistryTransactionAdapter, '_read'),
+                                  (self.module('native_registry_transaction').ReceiptedRegistryTransactionAdapter, '_effect'),
+                                  (self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'finish_native'),
                                   (self.module('native_template_state_registry_effect').NativeTemplateStateRegistryEffect, 'verify_effect'),
                                   (self.module('native_registry_receipts').RegistryReceiptChain, 'complete')):
                     original_method = getattr(cls, name)
