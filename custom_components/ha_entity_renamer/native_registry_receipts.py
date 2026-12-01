@@ -715,13 +715,28 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 and all(step.adapter == 'registry' for step in self.plan.steps)
                 and type(payload) is dict and payload.get('composition') is None)
 
+    def _template_preintent_foreign_eligible(self, sequence, *, owned=None):
+        """One independent pre-intent delta for the ordinary Template profile."""
+        from .native_template_state_composition import TemplateStateComposition
+        if (self.version != '2026.11.1' or sequence != 0 or owned is not None
+                or self.plan.required_scopes != ('registry', 'yaml')
+                or self.plan.covered_scopes != self.plan.required_scopes
+                or self.plan.verification_adapters != self.plan.required_scopes
+                or len(self.plan.steps) < 2
+                or tuple(s.adapter for s in self.plan.steps) != ('registry',) * (len(self.plan.steps) - 1) + ('yaml',)
+                or any(s.caused_by for s in self.plan.steps)
+                or self.original_receipt.changed_domains != ('template',)):
+            return False
+        baseline, composition = self.preparations.resolve_composition(self.plan.native_inputs)
+        return baseline == self.baseline and type(composition) is TemplateStateComposition
+
     def _foreign_device_advance(self, states, payload, head, sequence, *, owned=None):
         """Replay a single pre-intent, independently observed device image."""
         from .native_input_baseline import _envelope
         from .native_discovery_inputs import DiscoveryNativeFile, DiscoveryNativeInputs
         from .review_device_settle import _unrelated_device_change
         from .transaction import Refused
-        if (not self._foreign_device_eligible()
+        if (not (self._foreign_device_eligible() or self._template_preintent_foreign_eligible(sequence, owned=owned))
                 or set(payload) != {'kind', 'schema', 'chain', 'operation_id', 'fingerprint',
                                     'source_chain', 'sequence', 'source', 'raw', 'identity'}
                 or payload['kind'] != 'foreign_device_delta' or payload['schema'] != 1
@@ -788,7 +803,8 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                     or tombstone['domain'] != (config[0].get('domain') if config else None)
                     or type(tombstone['modified_at']) is not str or not tombstone['modified_at']):
                 _fail('foreign_device_scope_invalid')
-        protected = {change.identity for change in self.changes if change.kind == 'device'}
+        protected = {change.identity for change in self.changes
+                     if type(change) is PreparedRegistryChange and change.kind == 'device'}
         entity_data = states[KEYS[0]]['document']['data']
         for collection in ('entities', 'deleted_entities'):
             for row in entity_data[collection]:
@@ -836,9 +852,11 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         """
         from .native_input_observation import NativeInputObservation, async_observe_native_inputs
         if (not self.writable or self.active is not None or not callable(guard)
-                or not self._foreign_device_eligible()):
+                or not (self._foreign_device_eligible() or self._template_preintent_foreign_eligible(0))):
             _fail('foreign_device_scope_invalid')
         states, head, sequence, completed, pending = self._reconstruct()
+        if not self._foreign_device_eligible() and (sequence != 0 or completed):
+            _fail('foreign_device_scope_invalid')
         if pending is not None:
             _fail('foreign_device_scope_invalid')
         if sequence != 0:

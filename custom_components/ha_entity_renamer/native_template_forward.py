@@ -99,7 +99,7 @@ class _UnchangedConsumers:
         obj.check()
         return obj
 
-    async def bind_sources(self, receipt, evidence, *, guard, owned_automation=None, propagate_pending=False):
+    async def bind_sources(self, receipt, evidence, *, guard, owned_automation=None, propagate_pending=False, input_state=None):
         from .yaml_source_binding import async_bind_original_runtime, _RuntimeSourceSampler
         from .native_discovery_inputs import async_observe_discovery_inputs
         from .discovery import _runtime_family
@@ -112,7 +112,7 @@ class _UnchangedConsumers:
                 _need(family.status == 'COMPLETE' and token is not None,
                       domain + '_runtime_unqualified')
         bound = await async_bind_original_runtime(self.hass, receipt, evidence, guard=guard,
-            owned_automation=owned_automation, propagate_pending=propagate_pending)
+            owned_automation=owned_automation, propagate_pending=propagate_pending, input_state=input_state)
         guard()
         if not bound.verified:
             # Internal fixed codes only: never source bodies, IDs or paths.
