@@ -286,7 +286,11 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                     and (not active_device or change.kind == 'device')):
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-active')}, name='Unrelated'))
-                f.hass.async_create_task(f.device._store.async_save(f.device._data_to_save()))
+                # The owned device flush persists both live native rows. An
+                # independent concurrent save would correctly trip the write
+                # lock fence before the receipt boundary.
+                if not active_device:
+                    f.hass.async_create_task(f.device._store.async_save(f.device._data_to_save()))
             return mutation
 
         with patch.object(io, 'mutate', checked_mutate), patch.object(adapter, 'apply', diagnosed_apply):
