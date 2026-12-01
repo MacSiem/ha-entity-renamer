@@ -3145,7 +3145,7 @@ class HAEntityRenamer extends HTMLElement {
         </div>
 
       ${this._renderHelp()}
-      ${this._message ? `<div class="msg ${this._message.type}">${this._loading ? '<span class="spinner"></span> ' : ''}${this._message.outcome ? createUiV3({language:this._lang}).statusHtml(this._message.outcome) : ''} ${_esc(this._message.text || '')}</div>` : ''}
+      ${this._message ? `<div class="msg ${this._message.type}">${this._loading ? '<span class="spinner"></span> ' : ''}${this._message.outcome ? createUiV3({language:this._lang}).statusHtml(this._message.outcome) : ''} ${this._message.migrationSummary ? this._renderFinishedMigration(this._message.migrationSummary) : _esc(this._message.text || '')}</div>` : ''}
       ${this._renderApplyResult()}
       ${this._renderRecoveryInventory()}
       ${this._confirmDialogOpen ? this._renderRenameConfirmation() : ''}
@@ -3683,7 +3683,38 @@ class HAEntityRenamer extends HTMLElement {
     if (!m || m.busy || !['applied', 'restored', 'refused'].includes(m.stage) || m.restoreConsent || !this._migrationCurrent(m)) return;
     if (!m.recoveredIdentity && m.stage !== 'refused') { this._renameQueue = []; this._deviceRenameQueue = {}; this._impactResults = null; }
     if (m.lifecycleEntry) this._recoveryCardScope?.entries.delete(m.lifecycleEntry);
+    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || []}};
     this._migration = null; this.render();
+  }
+
+  _renderCoverageLimitations(coverage) {
+    const coverageSource = source => ({external: this._migrationText('External consumers', 'Odbiorcy zewnętrzni'),
+      yaml_sources: this._migrationText('YAML and includes', 'YAML i pliki dołączane'),
+      config_entries: this._migrationText('Integration configuration entries', 'Wpisy konfiguracji integracji'),
+      automation: this._migrationText('Automations', 'Automatyzacje'), script: this._migrationText('Scripts', 'Skrypty'),
+      dashboard: this._migrationText('Dashboards', 'Pulpity'), energy: this._migrationText('Energy', 'Energia')}[source] || source);
+    const coverageReason = row => row.reason === 'integration_code_not_enumerated'
+      ? this._migrationText('Custom integration code was not inspected.', 'Kod integracji niestandardowej nie został sprawdzony.')
+      : row.reason === 'dynamic_reference_unverified' ? this._migrationText('A dynamic or unsupported field could not be resolved.', 'Nie można ustalić zawartości pola dynamicznego lub nieobsługiwanego.')
+      : row.reason === 'external_consumers_not_enumerated' ? this._migrationText('External consumers were not enumerated.', 'Odbiorcy zewnętrzni nie zostali zinwentaryzowani.')
+      : row.reason || (row.status === 'DENIED' ? this._migrationText('Access was denied.', 'Odmówiono dostępu.')
+      : this._migrationText('Coverage is incomplete or unverified.', 'Zakres jest niepełny lub niesprawdzony.'));
+    const rows = (coverage || []).filter(row => row.status !== 'COMPLETE');
+    if (!rows.length) return '';
+    return `<p>${this._migrationText('Scan limitations. These sources are not fully verified. Their presence does not by itself prove a dependency.', 'Ograniczenia skanowania. Te źródła nie zostały w pełni sprawdzone. Sama ich obecność nie dowodzi zależności.')}</p><ul>${rows.map(row => `<li><code>${_esc(coverageSource(row.source))}</code> — ${_esc(coverageReason(row))}${row.blockers.length ? ` (${row.blockers.map(_esc).join(', ')})` : ''}</li>`).join('')}</ul>`;
+  }
+
+  _historyVerificationNotice() {
+    return this._migrationText('This result does not independently confirm preservation of Recorder history and statistics or the return of new samples.', 'Ten wynik nie potwierdza niezależnie zachowania historii Recorder i statystyk ani powrotu nowych próbek.');
+  }
+
+  _renderFinishedMigration(summary) {
+    const result = summary.stage === 'applied'
+      ? this._migrationText('Applied scope independently inspected; requested registry fields match.', 'Zastosowany zakres niezależnie sprawdzony; żądane pola rejestru są zgodne.')
+      : summary.stage === 'restored'
+        ? this._migrationText('Restored scope confirmed; original registry fields independently verified.', 'Wycofanie zakresu potwierdzone; oryginalne pola rejestru niezależnie zweryfikowane.')
+        : this._migrationText('The server confirmed refusal before applying any changes.', 'Serwer potwierdził odmowę przed zastosowaniem zmian.');
+    return `<span>${_esc(result)}</span><p>${this._migrationText('Full dependency coverage is unconfirmed.', 'Pełne pokrycie zależności jest niepotwierdzone.')}</p>${this._renderCoverageLimitations(summary.coverage)}<p>${_esc(this._historyVerificationNotice())}</p>`;
   }
 
   _renderMigrationReview(inverse = false) {
@@ -3713,17 +3744,6 @@ class HAEntityRenamer extends HTMLElement {
     const rows = review?.changes.flatMap(change => Object.entries(change.fields).map(([key, field]) =>
       `<tr><td>${_esc(change.entity_id || change.device_id)}</td><td>${_esc(fieldName(key))}</td><td>${_esc(valueText(field.before))}</td><td>${_esc(valueText(field.after))}</td></tr>`)).join('') || '';
     const domains = review?.dependencies.domains.map(domain => ({template: 'Template', automation: this._migrationText('Automations', 'Automatyzacje'), script: this._migrationText('Scripts', 'Skrypty'), dashboard: this._migrationText('Dashboards', 'Pulpity')}[domain] || domain)).join(', ');
-    const coverageSource = source => ({external: this._migrationText('External consumers', 'Odbiorcy zewnętrzni'),
-      yaml_sources: this._migrationText('YAML and includes', 'YAML i pliki dołączane'),
-      config_entries: this._migrationText('Integration configuration entries', 'Wpisy konfiguracji integracji'),
-      automation: this._migrationText('Automations', 'Automatyzacje'), script: this._migrationText('Scripts', 'Skrypty'),
-      dashboard: this._migrationText('Dashboards', 'Pulpity'), energy: this._migrationText('Energy', 'Energia')}[source] || source);
-    const coverageReason = row => row.reason === 'integration_code_not_enumerated'
-      ? this._migrationText('Custom integration code was not inspected.', 'Kod integracji niestandardowej nie został sprawdzony.')
-      : row.reason === 'dynamic_reference_unverified' ? this._migrationText('A dynamic or unsupported field could not be resolved.', 'Nie można ustalić zawartości pola dynamicznego lub nieobsługiwanego.')
-      : row.source === 'external' ? this._migrationText('External consumers were not enumerated.', 'Odbiorcy zewnętrzni nie zostali zinwentaryzowani.')
-      : row.status === 'DENIED' ? this._migrationText('Access was denied.', 'Odmówiono dostępu.')
-      : this._migrationText('Coverage is incomplete or unverified.', 'Zakres jest niepełny lub niesprawdzony.');
     return `<section class="confirm-dialog" role="dialog" aria-labelledby="migrationReviewTitle" aria-busy="${m.busy}">
       <h2 id="migrationReviewTitle">${title}</h2><p role="status">${body}</p>
       ${review ? `<h3 id="migrationChangesTitle">${this._migrationText('Server changes', 'Zmiany serwera')}</h3>
@@ -3733,7 +3753,7 @@ class HAEntityRenamer extends HTMLElement {
         ${(review.dependencies.config_entries || []).map(entry => `<p>${entry.kind === 'powercalc' ? this._migrationText('Powercalc group', 'Grupa Powercalc') : this._migrationText('Template entry', 'Wpis Template')}: <code>${_esc(entry.entity_id)}</code> — <code>${_esc(entry.before)}</code> → <code>${_esc(entry.after)}</code></p>`).join('')}
         ${(review.dependencies.dashboards || []).map(row => `<details open><summary>${this._migrationText('Dashboard', 'Pulpit')}: <code>${_esc(row.route ?? this._migrationText('Default', 'Domyślny'))}</code></summary><ul>${row.references.map(ref => `<li><code>${_entityIdHtml(ref.before)}</code> → <code>${_entityIdHtml(ref.after)}</code> (${ref.occurrences} ${this._migrationText('references', 'odwołań')})</li>`).join('')}</ul></details>`).join('')}
         ${review.dependencies.files.map(file => `<details open><summary><code>${_esc(file.path)}</code> — ${file.edit_count} ${this._migrationText('edits', 'zmian')}</summary><ul>${file.references.map(ref => `<li>${ref.kind === 'script_key' ? this._migrationText('Script key', 'Klucz skryptu') + ': ' : ''}<code>${_entityIdHtml(ref.before)}</code> → <code>${_entityIdHtml(ref.after)}</code> (${ref.occurrences} ${ref.kind === 'script_key' ? this._migrationText('definition', 'definicja') : this._migrationText('references', 'odwołań')})</li>`).join('')}</ul></details>`).join('')}
-        ${(review.dependencies.coverage || []).length ? `<h3>${this._migrationText('Scan limitations', 'Ograniczenia skanowania')}</h3><p>${this._migrationText('These sources are not fully verified. Their presence does not by itself prove a dependency.', 'Te źródła nie zostały w pełni sprawdzone. Sama ich obecność nie dowodzi zależności.')}</p><ul>${review.dependencies.coverage.map(row => `<li><code>${_esc(coverageSource(row.source))}</code> — ${_esc(coverageReason(row))}</li>`).join('')}</ul>` : ''}` : ''}
+        ${this._renderCoverageLimitations(review.dependencies.coverage)}` : ''}
       ${m.stage === 'refused' && m.scriptTriggerDetails ? `<p>${this._migrationText('Automation', 'Automatyzacja')}: <code>${_esc(m.scriptTriggerDetails.automation)}</code>; ${this._migrationText('Script', 'Skrypt')}: <code>${_esc(m.scriptTriggerDetails.script)}</code></p>` : ''}
       ${m.stage === 'refused' && m.refusalDetails ? `<ul>${m.refusalDetails.map(row => `<li>${this._migrationText('Configuration entry', 'Wpis konfiguracji')}: <code>${_esc(row.domain)}</code> / <code>${_esc(row.entry_id)}</code> — ${this._migrationText('unsupported or dynamic reference', 'nieobsługiwane lub dynamiczne odwołanie')}${row.references.length ? `; ${this._migrationText('references', 'odwołania')}: ${row.references.map(value => `<code>${_entityIdHtml(value)}</code>`).join(', ')}` : ''}</li>`).join('')}</ul>` : ''}
       <button type="button" class="btn btn-outline" id="${inverse ? 'cancelMigrationRestore' : 'cancelRenameDialog'}">${_esc(this._t.cancel)}</button>
@@ -3786,6 +3806,8 @@ class HAEntityRenamer extends HTMLElement {
       <h2 id="migrationResultTitle">${this._migrationText('Dependency operation', 'Operacja zależności')}</h2>
       <p role="status">${m.stage === 'applying' ? this._migrationText('Applying the reviewed plan… This may take several minutes. Do not repeat the operation.', 'Wykonywanie zatwierdzonego planu… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.stage === 'restoring' ? this._migrationText('Restoring the confirmed scope… This may take several minutes. Do not repeat the operation.', 'Wycofywanie potwierdzonego zakresu… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.busy ? this._migrationText('Checking current status, inspection and registry… This may take several minutes. Do not repeat the operation.', 'Sprawdzanie bieżącego stanu, inspekcji i rejestru… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.stage === 'refused' ? this._migrationText('The server confirmed refusal before applying any changes.', 'Serwer potwierdził odmowę przed zastosowaniem zmian.') : m.stage === 'restored' ? this._migrationText('Restored scope confirmed; original registry fields independently verified.', 'Wycofanie zakresu potwierdzone; oryginalne pola rejestru niezależnie zweryfikowane.') : m.stage === 'applied' ? this._migrationText('Applied scope independently inspected; requested registry fields match.', 'Zastosowany zakres niezależnie sprawdzony; żądane pola rejestru są zgodne.') : m.inspectionIssue === 'interrupted' ? (m.lifecycleEntry?.pending?.kind === 'inspect' ? this._migrationText('The previous inspection is still in progress after the card or authority changed. Its result cannot be used; wait for it to finish before checking again.', 'Poprzednia inspekcja nadal trwa po zmianie karty lub uprawnień. Jej wynik nie może zostać użyty; poczekaj na zakończenie przed ponownym sprawdzeniem.') : this._migrationText('A previous inspection result cannot be used after the card or authority changed. The outcome remains unconfirmed. Check status and inspect again.', 'Wynik poprzedniej inspekcji nie może zostać użyty po zmianie karty lub uprawnień. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.')) : m.inspectionIssue === 'unavailable' ? this._migrationText('Inspection failed or returned a mismatched response. The outcome remains unconfirmed. Check status and inspect again.', 'Inspekcja nie powiodła się lub zwróciła niedopasowaną odpowiedź. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.') : m.inspectionIssue === 'registry' ? this._migrationText('Inspection returned, but a fresh registry read failed. The outcome remains unconfirmed. Check status and inspect again.', 'Inspekcja zwróciła wynik, ale świeży odczyt rejestru nie powiódł się. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.') : m.recoveredIdentity && !m.inspection ? this._migrationText('Previous operation selected. Check status and inspect; do not repeat the write.', 'Wybrano poprzednią operację. Sprawdź stan i inspekcję; nie powtarzaj zapisu.') : this._migrationText('Partial or unknown outcome. Check status and inspect; do not repeat the write.', 'Wynik częściowy lub nieustalony. Sprawdź stan i inspekcję; nie powtarzaj zapisu.')}</p>
       <p>${this._migrationText('Full dependency coverage is unconfirmed. Restore covers only this current operation.', 'Pełne pokrycie zależności jest niepotwierdzone. Wycofanie obejmuje tylko bieżącą operację.')}</p>
+      ${this._renderCoverageLimitations(m.review?.dependencies?.coverage)}
+      <p>${_esc(this._historyVerificationNotice())}</p>
       ${m.recoveredIdentity ? `<p>${this._migrationText('A previous operation is available for fresh inspection. Apply consent was not retained; do not repeat the write.', 'Poprzednia operacja jest dostępna do świeżej inspekcji. Zgoda na zastosowanie nie została zachowana; nie powtarzaj zapisu.')}</p>` : ''}
       <code>${_esc(m.operation_id)}</code>
       <p>${this._migrationText('Apply observation', 'Obserwacja zapisu')}: ${_esc(m.applyState || (m.busy || (m.recoveredIdentity && !m.inspection) ? observation : 'UNKNOWN'))}. ${this._migrationText('Inspection', 'Inspekcja')}: ${_esc(m.inspection?.state || observation)}.</p>
