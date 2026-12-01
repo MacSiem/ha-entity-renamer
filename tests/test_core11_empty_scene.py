@@ -2,6 +2,7 @@
 import unittest
 import importlib
 import socket
+from time import monotonic
 
 import test_native_helper_quiescence as fixture
 
@@ -37,7 +38,7 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_empty_loaded_scene_then_foreign_state_invalidates_fence(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('paired Core versions')
         from homeassistant.setup import async_setup_component
         hass = self.f.hass
@@ -55,6 +56,23 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
         finally:
             fence.close()
 
+    async def test_b2_plus_empty_scene_check_runtime_cost(self):
+        from homeassistant.const import __version__
+        if __version__ not in ('2026.12.0b2', '2026.12.0b3'):
+            self.skipTest('qualified beta source fence only')
+        from homeassistant.setup import async_setup_component
+        hass = self.f.hass
+        self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))
+        await hass.async_block_till_done()
+        scene = importlib.import_module(fixture.fixtures.PACKAGE + '.native_empty_scene')
+        fence = scene.NativeEmptySceneFence(hass)
+        try:
+            started = monotonic()
+            fence.check()
+            print(f'NATIVE_EMPTY_SCENE_CHECK_SECONDS={monotonic() - started:.6f}', flush=True)
+        finally:
+            fence.close()
+
     async def test_foreign_empty_platform_is_fenced_and_unsettled_is_refused(self):
         from datetime import timedelta
         import logging
@@ -62,7 +80,7 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.setup import async_setup_component
         from homeassistant.components.scene import DATA_COMPONENT
         from homeassistant.helpers.entity_platform import EntityPlatform
-        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('paired Core versions')
         hass = self.f.hass
         self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))

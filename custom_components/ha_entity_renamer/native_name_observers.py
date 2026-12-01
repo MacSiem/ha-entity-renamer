@@ -13,6 +13,8 @@ from pathlib import Path
 from .helper_observers import require, registry_identity
 from .helper_native import read_entry
 
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
+
 
 def _core11_name_rewrite_unchanged(row, change, strip):
     if row.compat_name is not None:
@@ -28,7 +30,7 @@ def _core11_name_rewrite_unchanged(row, change, strip):
 def _device_has_config_entry(device, entry_id):
     """Use Core's singular association while preserving composite membership."""
     from homeassistant.const import __version__
-    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+    if __version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
         # A restored composite is a native, synthesized union of split devices.
         # Its public compatibility property still exposes every association.
         if device.is_composite_device:
@@ -85,9 +87,9 @@ class NativeNameObserver:
 
     def _version(self):
         from homeassistant.const import __version__
-        require(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'),
+        require(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS,
                 'name_ha_version_unsupported')
-        if __version__ == '2026.12.0b2':
+        if __version__ in _CORE_12_BETAS:
             self._check_b2()
         return __version__
 
@@ -283,7 +285,7 @@ class NativeNameObserver:
             if (not active and state is not None and entry is not None
                     and entry['state'] == 'loaded' and self._loaded_restored(change)):
                 self._canonical_restored(row, state)
-            if version in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+            if version in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
                 # Core 11 clears compat_name on an entity-name update and may
                 # rewrite related entity fields in the device-name listener.
                 # Until those side effects have their own receipts and inverse,
@@ -291,7 +293,7 @@ class NativeNameObserver:
                 from homeassistant.helpers.entity_registry import _async_strip_prefix_from_entity_name
                 require(_core11_name_rewrite_unchanged(row, change, _async_strip_prefix_from_entity_name),
                         'name_native_entity_side_effect_unsupported')
-            if change.kind == 'device' and active and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+            if change.kind == 'device' and active and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
                 self._device_subscription(entity, row)
             native = native_rows[row.id]
             baseline[row.id] = {'row': native, 'identity': list(registry_identity(row)),
@@ -360,11 +362,11 @@ class NativeNameObserver:
                         'name_inactive_state_or_attributes_changed')
                 if state is not None:
                     friendly = (er.async_get_legacy_friendly_name(self.hass, row)
-                                if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') else row.name or row.original_name)
+                                if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS else row.name or row.original_name)
                     require(state.attributes.get('friendly_name') == (friendly if friendly else None),
                             'name_inactive_friendly_name_stale')
                 continue
-            if change.kind == 'device' and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+            if change.kind == 'device' and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
                 self._device_subscription(entity, row)
             if row.device_id and entity.has_entity_name:
                 require(entity.device_entry is dr.async_get(self.hass).async_get(row.device_id),
@@ -372,7 +374,7 @@ class NativeNameObserver:
             original = entity.name
             if original is UNDEFINED:
                 original = None
-            if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+            if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
                 friendly = er.async_get_legacy_friendly_name(self.hass, row, original_name=original)
                 expected_friendly = friendly if friendly else None
             else:

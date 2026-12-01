@@ -34,11 +34,13 @@ MAX_TOTAL_BYTES = 96 * 1024 * 1024
 MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 MAX_ENCODED_BYTES = 2 * MAX_TOTAL_BYTES + MAX_RECEIPT_BYTES
 _KEYS = ('core.entity_registry', 'core.device_registry', 'core.config_entries')
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
 _SCHEMAS = {'2025.6.0': ((1, 17), (1, 9), (1, 5)),
             '2026.10.2': ((1, 23), (3, 4), (1, 5)), '2026.10.4': ((1, 23), (3, 4), (1, 5)),
             '2026.11.0': ((1, 24), (3, 4), (1, 5)),
             '2026.11.1': ((1, 24), (3, 4), (1, 5)),
-            '2026.12.0b2': ((1, 24), (3, 4), (1, 5))}
+            '2026.12.0b2': ((1, 24), (3, 4), (1, 5)),
+            '2026.12.0b3': ((1, 24), (3, 4), (1, 5))}
 _RECEIPT_FIELDS = frozenset(f.name for f in fields(ValidationReceipt))
 _LEGACY_RECEIPT_FIELDS = _RECEIPT_FIELDS - {'checker_repairs_snapshot', 'source_links'}
 
@@ -272,11 +274,11 @@ def _schema(data, key, version):
         _fail('native_input_schema_invalid')
     if key == _KEYS[0]:
         lists = ('entities', 'deleted_entities')
-        expected = set(lists) | ({'settings'} if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') else set())
-        if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') and type(data.get('settings')) is not dict:
+        expected = set(lists) | ({'settings'} if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS else set())
+        if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS and type(data.get('settings')) is not dict:
             _fail('native_input_schema_invalid')
     elif key == _KEYS[1]:
-        lists = (('devices', 'child_devices', 'deleted_devices') if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2')
+        lists = (('devices', 'child_devices', 'deleted_devices') if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS
                  else ('devices', 'deleted_devices'))
         expected = set(lists)
     else:
@@ -468,7 +470,7 @@ class _Managers:
         if any(type(manager) is not cls for manager, cls in zip(self.managers, classes, strict=True)):
             _fail('native_input_manager_unsupported')
         self._b2_proof = None
-        if self.version == '2026.12.0b2':
+        if self.version in _CORE_12_BETAS:
             import homeassistant
             from .native_unload_code_proof import prove_methods
             root = Path(homeassistant.__file__).resolve().parent
@@ -487,7 +489,7 @@ class _Managers:
             except (ValueError, AttributeError, OSError, TypeError):
                 _fail('native_input_source_changed')
         self.stores = tuple(manager._store for manager in self.managers)
-        self.store_io = tuple(store._io for store in self.stores) if self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2') else ()
+        self.store_io = tuple(store._io for store in self.stores) if self.version in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS else ()
         self.store_io_managers = tuple(io._manager for io in self.store_io)
         if any(type(store) is not cls for store, cls in zip(self.stores, store_classes, strict=True)):
             _fail('native_input_store_unsupported')
@@ -520,7 +522,7 @@ class _Managers:
         documents = []
         for index, (key, manager, store, schema) in enumerate(zip(
                 _KEYS, self.managers, self.stores, _SCHEMAS[self.version], strict=True)):
-            if self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+            if self.version in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
                 from homeassistant.helpers.storage import STORAGE_MANAGER, _FileStoreIO, _StoreManager
                 io = store._io
                 if (type(io) is not _FileStoreIO or io is not self.store_io[index]
@@ -540,7 +542,7 @@ class _Managers:
                     or store._read_only or getattr(store, '_load_empty', False)
                     or store._encoder is not None or io._private
                     or io._atomic_writes is not (key != _KEYS[2])
-                    or self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2') and (
+                    or self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS and (
                         store._serialize_in_event_loop is not (key == _KEYS[2])
                         or store._max_readable_version != schema[0])):
                 _fail('native_input_store_changed')
@@ -554,8 +556,8 @@ class _Managers:
                 logging.getLogger(__name__).warning('Native Store pending: store=%s flags=%s',
                     key, tuple(flag for flag, active in zip(flags, state, strict=True) if active))
                 raise NativeInputWritePending('native_input_native_write_pending') from None
-            if self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
-                if (key == _KEYS[0] and self.version in ('2026.11.0', '2026.11.1', '2026.12.0b2')
+            if self.version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
+                if (key == _KEYS[0] and self.version in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS
                         and not manager._loaded_event.is_set()):
                     _fail('native_input_manager_not_loaded')
                 if key == _KEYS[1] and not manager._loaded_event.is_set():

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from .transaction import Refused
 
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
+
 
 def _need(value):
     if not value:
@@ -20,12 +22,12 @@ class NativeEmptySceneFence:
     def __init__(self, hass):
         from homeassistant.core import HomeAssistant, callback
         from homeassistant.const import __version__
-        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'))
+        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS)
         self.hass, self.thread = hass, threading.get_ident()
         self.changed, self.closed = False, False
         self.removers = []
         self._b2_proof = None
-        if __version__ == '2026.12.0b2':
+        if __version__ in _CORE_12_BETAS:
             self._initialize_b2_proof()
 
         @callback
@@ -81,7 +83,7 @@ class NativeEmptySceneFence:
         from .native_unload_code_proof import unchanged
         root, pins, refs, methods, codes = self._b2_proof
         try:
-            if __version__ != '2026.12.0b2' or any(
+            if __version__ not in _CORE_12_BETAS or any(
                     hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
                     for path, digest in pins.items()):
                 raise ValueError('source_changed')

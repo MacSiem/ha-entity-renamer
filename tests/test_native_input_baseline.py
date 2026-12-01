@@ -462,7 +462,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(baseline.decode_baseline(baseline.encode_baseline(captured)), captured)
 
     async def test_core11_store_io_identity_and_settings_are_fenced(self):
-        if self.version not in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if self.version not in ('2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('Core 11/12 Store IO boundary only')
         from homeassistant.helpers.storage import _FileStoreIO
         witness = baseline._Managers(self.hass, self.receipt)
@@ -581,7 +581,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(stamp.after_json)['modified_at'])
             return transition.validate_registry_transition(source, result, change,
                 version=self.version, direction=direction, native_effect_audit=audit)
-        if self.version == '2026.12.0b2':
+        if self.version in ('2026.12.0b2', '2026.12.0b3'):
             with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
                 prove(source_raw, result_raw, stamp, 'forward')
         else:
@@ -594,7 +594,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored['id'], before['id'])
         await self.entity._store.async_save(self.entity._data_to_save())
         reverse_raw = Path(self.entity._store.path).read_bytes()
-        if self.version == '2026.12.0b2':
+        if self.version in ('2026.12.0b2', '2026.12.0b3'):
             with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
                 prove(result_raw, reverse_raw, reverse, 'reverse')
         else:
@@ -628,7 +628,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'unknown_preserved_data', json.dumps(asdict(reopened)).encode())
 
     async def test_b2_serializer_binding_and_version_drift_refuse(self):
-        if self.version != '2026.12.0b2':
+        if self.version not in ('2026.12.0b2', '2026.12.0b3'):
             self.skipTest('b2 proof only')
         from homeassistant.helpers import entity_registry as er
         witness = baseline._Managers(self.hass, self.receipt)
@@ -636,7 +636,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(er.EntityRegistry, '_data_to_save', lambda self: {}):
             with self.assertRaisesRegex(baseline.NativeInputBaselineError, 'native_input_source_changed'):
                 witness.check()
-        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+        with patch('homeassistant.const.__version__', '2026.12.0b4'):
             with self.assertRaises(baseline.NativeInputBaselineError):
                 witness.check()
 

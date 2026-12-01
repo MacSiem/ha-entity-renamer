@@ -12,6 +12,8 @@ import hashlib
 import json
 from typing import Optional
 
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
+
 
 class RegistryConflict(ValueError):
     """Prepared state no longer matches live state; do not retry an effect."""
@@ -108,13 +110,13 @@ class NativeRegistryIO:
     def __init__(self, hass):
         from homeassistant.helpers import entity_registry, device_registry
         from homeassistant.const import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
             raise RegistryConflict('unsupported_registry_runtime')
         self.hass = hass
         self.registries = {"entity": entity_registry.async_get(hass),
                            "device": device_registry.async_get(hass)}
         self._b2_proof = None
-        if __version__ == '2026.12.0b2':
+        if __version__ in _CORE_12_BETAS:
             self._initialize_b2_proof()
 
     def _initialize_b2_proof(self):
@@ -154,7 +156,7 @@ class NativeRegistryIO:
         try:
             from homeassistant.const import __version__
             root, pins = self._b2_pins
-            if __version__ != '2026.12.0b2' or any(
+            if __version__ not in _CORE_12_BETAS or any(
                     hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
                     for path, digest in pins.items()):
                 raise ValueError('source_changed')
@@ -272,9 +274,9 @@ class NativeRegistryIO:
                 (EntityPlatform, 'async_add_entities'),
                 (EntityPlatform, '_async_add_entities'),
                 (EntityPlatform, '_async_add_entity')]
-        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
             refs.append((EntityPlatform, '_async_add_entity_impl'))
-        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+        if __version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
             from homeassistant.helpers import entity as entity_module
             refs.extend(((entity_module, '_entity_class_requires_readd'),
                          (Entity, '_async_readd_on_entity_id_change'),
@@ -282,19 +284,19 @@ class NativeRegistryIO:
                          (Entity, 'async_internal_entity_id_changed')))
         pins = ({'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
                  'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb'}
-                if __version__ == '2026.12.0b2' else
+                if __version__ in _CORE_12_BETAS else
                 _SOURCES['2026.11.0' if __version__ == '2026.11.1' else __version__])
         methods, codes = prove_methods(Path(homeassistant.__file__).resolve().parent, pins, refs)
         readd_methods = ('async_prepare_to_add_to_hass', 'async_added_to_hass',
                          'async_will_remove_from_hass')
-        if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2')
+        if (__version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS
                 and entity_module._ADD_REMOVE_METHODS != readd_methods):
             raise RegistryConflict('native_registry_readd_policy_changed')
         current = asyncio.current_task()
         observed = set()
         while True:
             unchanged(refs, methods, codes)
-            if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2')
+            if (__version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS
                     and entity_module._ADD_REMOVE_METHODS != readd_methods):
                 raise RegistryConflict('native_registry_readd_policy_changed')
             pending = set()
