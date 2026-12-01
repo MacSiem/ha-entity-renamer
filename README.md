@@ -8,6 +8,17 @@ references visible through Home Assistant's APIs.
 
 [![Version](https://img.shields.io/github/v/release/MacSiem/ha-entity-renamer)](https://github.com/MacSiem/ha-entity-renamer/releases) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+## Migration information
+
+Version 4.6.2 is a transition update: the 4.6.1 card workflow remains available
+and no migration action is required now. Your installed Dashboard card continues
+to work during the transition. Entity Renamer is moving to one Integration
+package containing the card and backend; after the transition period, the
+Dashboard listing will be withdrawn from the HACS catalogue. When the next
+Entity Renamer update appears in HACS, follow [MIGRATION.md](MIGRATION.md): make
+a full Home Assistant backup first, then complete the one-time migration. Do
+not remove the current installation now.
+
 ## How it works
 
 1. **Devices and entities from the registries.** On load, the card fetches
