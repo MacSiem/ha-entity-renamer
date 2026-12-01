@@ -49,8 +49,7 @@ class RegistrySeamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(raw)['data'], io.document('entity'))
         await io.disk('entity')
         if __version__ == '2026.12.0b2':
-            with self.assertRaisesRegex(nr.RegistryConflict, 'native_registry_settle_unqualified'):
-                await io.settle()
+            await io.settle()
             from homeassistant.helpers import entity_registry as er
             with patch.object(er.EntityRegistry, 'async_get', lambda *_: None):
                 with self.assertRaisesRegex(nr.RegistryConflict, 'b2_registry_runtime_changed'):

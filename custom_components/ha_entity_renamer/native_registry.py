@@ -261,8 +261,6 @@ class NativeRegistryIO:
         from pathlib import Path
         import homeassistant
         from homeassistant.const import __version__
-        if __version__ == '2026.12.0b2':
-            raise RegistryConflict('native_registry_settle_unqualified')
         from homeassistant.helpers.entity import Entity
         from homeassistant.helpers.entity_platform import EntityPlatform
         from .native_unload_code_proof import prove_methods, unchanged
@@ -274,26 +272,29 @@ class NativeRegistryIO:
                 (EntityPlatform, 'async_add_entities'),
                 (EntityPlatform, '_async_add_entities'),
                 (EntityPlatform, '_async_add_entity')]
-        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2'):
             refs.append((EntityPlatform, '_async_add_entity_impl'))
-        if __version__ in ('2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
             from homeassistant.helpers import entity as entity_module
             refs.extend(((entity_module, '_entity_class_requires_readd'),
                          (Entity, '_async_readd_on_entity_id_change'),
                          (Entity, '_async_move_entity_id'),
                          (Entity, 'async_internal_entity_id_changed')))
-        methods, codes = prove_methods(Path(homeassistant.__file__).resolve().parent,
-                                       _SOURCES['2026.11.0' if __version__ == '2026.11.1' else __version__], refs)
+        pins = ({'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
+                 'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb'}
+                if __version__ == '2026.12.0b2' else
+                _SOURCES['2026.11.0' if __version__ == '2026.11.1' else __version__])
+        methods, codes = prove_methods(Path(homeassistant.__file__).resolve().parent, pins, refs)
         readd_methods = ('async_prepare_to_add_to_hass', 'async_added_to_hass',
                          'async_will_remove_from_hass')
-        if (__version__ in ('2026.11.0', '2026.11.1')
+        if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2')
                 and entity_module._ADD_REMOVE_METHODS != readd_methods):
             raise RegistryConflict('native_registry_readd_policy_changed')
         current = asyncio.current_task()
         observed = set()
         while True:
             unchanged(refs, methods, codes)
-            if (__version__ in ('2026.11.0', '2026.11.1')
+            if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b2')
                     and entity_module._ADD_REMOVE_METHODS != readd_methods):
                 raise RegistryConflict('native_registry_readd_policy_changed')
             pending = set()
