@@ -42,8 +42,15 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(self, 'evidence'))
         hass, root = self.f.hass, self.f.root
         if foreign_device:
+            from homeassistant.config_entries import ConfigEntry
+            from types import MappingProxyType
+            entry = ConfigEntry(version=1, minor_version=1, domain='input_boolean',
+                title='Independent device fixture', source='user', unique_id='mixed-drift-entry',
+                data={}, options={}, discovery_keys=MappingProxyType({}), subentries_data=[])
+            hass.config_entries._entries[entry.entry_id] = entry
+            await hass.config_entries._store.async_save(hass.config_entries._data_to_save())
             self.foreign_device = self.f.device.async_get_or_create(
-                config_entry_id=self.f.entry.entry_id,
+                config_entry_id=entry.entry_id,
                 identifiers={('input_boolean', 'mixed-drift-unrelated')}, name='Before drift')
             await self.f.device._store.async_save(self.f.device._data_to_save())
             await hass.async_block_till_done()
