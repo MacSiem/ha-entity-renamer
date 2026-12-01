@@ -29,6 +29,8 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.const import __version__
         if __version__ != '2026.11.1':
             self.skipTest('Core 11.1 only')
+        active = kind.startswith('active_')
+        kind = kind.removeprefix('active_')
         f, m = self.f, self.modules
         rr, nr, observation, prep, tx = (m[name] for name in (
             'native_registry_receipts', 'native_registry', 'native_input_observation',
@@ -57,16 +59,20 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         operation = 'foreign-device-' + kind
         chain = await rr.RegistryReceiptChain.start(store, operation, plan, f.receipt,
                                                     {'foreign-change': digest})
-        if kind == 'add':
-            foreign = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
-                identifiers={('input_boolean', 'unrelated-fixture')}, name='Unrelated')
-        elif kind == 'update':
-            f.device.async_update_device(foreign.id, name='Changed independently')
-        else:
-            f.device.async_remove_device(foreign.id)
-        await f.device._store.async_save(f.device._data_to_save())
-        await f.hass.async_block_till_done()
-        self.assertTrue(await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard))
+        async def change_foreign():
+            nonlocal foreign
+            if kind == 'add':
+                foreign = f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+                    identifiers={('input_boolean', 'unrelated-fixture')}, name='Unrelated')
+            elif kind == 'update':
+                f.device.async_update_device(foreign.id, name='Changed independently')
+            else:
+                f.device.async_remove_device(foreign.id)
+            await f.device._store.async_save(f.device._data_to_save())
+            await f.hass.async_block_till_done()
+        if not active:
+            await change_foreign()
+            self.assertTrue(await chain.accept_foreign_device_before_first_intent(f.hass, guard=f.guard))
         foreign_document = io.document('device')
         async def observe(state):
             value = await observation.async_observe_native_inputs(f.hass, f.receipt,
@@ -91,6 +97,9 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
             before = await observe(accepted)
             intent = await chain.begin(context, before)
             target = change.after if direction == 'forward' else change.before
+            if active and direction == 'forward':
+                await change_foreign()
+                foreign_document = io.document('device')
             stamp = io.mutate(change, target)
             await io.settle(change)
             await io.flush(change.kind)
@@ -121,6 +130,15 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_foreign_device_remove_pre_intent(self):
         await self._foreign_device_before_intent('remove')
 
+    async def test_native_active_foreign_device_add(self):
+        await self._foreign_device_before_intent('active_add')
+
+    async def test_native_active_foreign_device_update(self):
+        await self._foreign_device_before_intent('active_update')
+
+    async def test_native_active_foreign_device_remove(self):
+        await self._foreign_device_before_intent('active_remove')
+
     async def test_native_index_rows_match_storage_and_refuse_drift(self):
         f, nr = self.f, self.modules['native_registry']
         io = nr.NativeRegistryIO(f.hass)
@@ -145,7 +163,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(nr.RegistryConflict, 'identity_missing_or_ambiguous'):
             bridge._fresh(change, before, lambda: None)
 
-    async def test_actual_coordinator_adapter_checks_both_intents_at_native_boundary(self):
+    async def _coordinator_checks_both_intents_at_native_boundary(self, active=False):
         f, m = self.f, self.modules
         rr, nr, observation, prep, journal, tx = (m[name] for name in (
             'native_registry_receipts', 'native_registry', 'native_input_observation',
@@ -198,7 +216,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
         async def diagnosed_apply(step, guard):
             from homeassistant.const import __version__
-            if not foreign and __version__ == '2026.11.1':
+            if not active and not foreign and __version__ == '2026.11.1':
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-unrelated')}, name='Unrelated'))
                 await f.device._store.async_save(f.device._data_to_save())
@@ -225,7 +243,12 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sdata['events'][chain.active.reference[0]]['payload']['kind'],
                              'registry_intent')
             calls.append((change.identity, durable.direction))
-            return original_mutate(change, target)
+            mutation = original_mutate(change, target)
+            if active and durable.direction == 'forward' and not foreign:
+                foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+                    identifiers={('input_boolean', 'coordinator-active')}, name='Unrelated'))
+                f.hass.async_create_task(f.device._store.async_save(f.device._data_to_save()))
+            return mutation
 
         with patch.object(io, 'mutate', checked_mutate), patch.object(adapter, 'apply', diagnosed_apply):
             applied = await coordinator.apply(plan, plan.fingerprint, operation)
@@ -250,9 +273,18 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         observed = await observe()
         if foreign:
             self.assertIsNotNone(f.device.async_get(foreign[0].id))
-            self.assertEqual(reopened._reconstruct()[2], 5)
+            self.assertEqual(reopened._reconstruct()[2], 4 if active else 5)
         reopened.expected(tx.PhaseContext(final, 0), tuple(rr.RegistryRawObservation(
             item.key, item.raw, item.identity) for item in observed.files))
+
+    async def test_actual_coordinator_adapter_checks_both_intents_at_native_boundary(self):
+        await self._coordinator_checks_both_intents_at_native_boundary()
+
+    async def test_actual_coordinator_active_foreign_device(self):
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('Core 11.1 only')
+        await self._coordinator_checks_both_intents_at_native_boundary(active=True)
 
     async def test_actual_native_multi_step_chain_reopens_and_reverses(self):
         f, m = self.f, self.modules

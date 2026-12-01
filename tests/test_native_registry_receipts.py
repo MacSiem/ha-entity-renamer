@@ -642,6 +642,57 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                 fresh.expected(stable, result)
                 self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
 
+    async def test_active_entity_effect_with_foreign_device_add_replays(self):
+        f = await fixture(version='2026.11.1')
+        ctx = context(f, 0, ['intent', 'pending', 'pending'])
+        before = f['observations']
+        intent = await f['chain'].begin(ctx, before)
+        changed, mutation, audit = effect(before, f['changes'][0])
+        items = list(changed)
+        document = json.loads(items[1].raw)
+        document['data']['devices'].append({'id': 'unrelated-added', 'name_by_user': 'New'})
+        items[1] = replace(items[1], raw=raw(document),
+                           identity=(items[1].identity[0], items[1].identity[1] + 20, items[1].identity[2]))
+        after = tuple(items)
+        pending = await reopened(f)
+        with self.assertRaisesRegex(receipts.RegistryReceiptError, 'unknown_unresolved_intent'):
+            pending.expected(ctx, after)
+        await f['chain'].complete(intent, ctx, before, after, mutation=mutation, audit=audit)
+        fresh = await reopened(f)
+        fresh.expected(context(f, 0, ['verified', 'pending', 'pending']), after)
+        self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
+
+    async def test_foreign_device_between_completed_and_later_intent(self):
+        from unittest.mock import patch
+        observation_module = importlib.import_module(PACKAGE + '.native_input_observation')
+        f = await fixture(version='2026.11.1')
+        ctx = context(f, 0, ['intent', 'pending', 'pending'])
+        before = f['observations']
+        intent = await f['chain'].begin(ctx, before)
+        after, mutation, audit = effect(before, f['changes'][0])
+        await f['chain'].complete(intent, ctx, before, after, mutation=mutation, audit=audit)
+        items = list(after)
+        document = json.loads(items[1].raw)
+        document['data']['devices'].append({'id': 'later-unrelated', 'name_by_user': 'New'})
+        items[1] = replace(items[1], raw=raw(document),
+                           identity=(items[1].identity[0], items[1].identity[1] + 20, items[1].identity[2]))
+        items = tuple(items)
+        observed = observation_module.NativeInputObservation(f['chain'].baseline.receipt_json,
+            '2026.11.1', tuple(baseline.NativeInputFile(item.key, item.raw, item.identity,
+                baseline._json(json.loads(item.raw)['data'])) for item in items))
+        async def observe(*args, **kwargs):
+            return observed
+        next_context = context(f, 1, ['verified', 'intent', 'pending'])
+        with patch.object(observation_module, 'async_observe_native_inputs', observe):
+            self.assertTrue(await f['chain'].accept_foreign_device_before_first_intent(
+                object(), guard=lambda: None, context=next_context))
+        next_intent = await f['chain'].begin(next_context, items)
+        final, mutation, audit = effect(items, f['changes'][1])
+        await f['chain'].complete(next_intent, next_context, items, final, mutation=mutation, audit=audit)
+        fresh = await reopened(f)
+        fresh.expected(context(f, 1, ['verified', 'verified', 'pending']), final)
+        self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
+
     async def test_foreign_device_event_rejects_unqualified_plan_options(self):
         for field, value in (('required_scopes', ('registry', 'yaml')),
                              ('verification_adapters', ('registry', 'yaml'))):
