@@ -30,48 +30,48 @@ class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
     async def test_b3_review_apply_fresh_inverse(self):
         from homeassistant.const import __version__
         self.assertEqual(__version__, "2026.12.0b3")
-        runtime, mapping, uuids, original, factory, refresh, review = await self._prepared_review()
-        operation, plan, original_json, composition = review
+        runtime, mapping, uuids, original = await self.data(variant='sensor')
         hass = self.f.hass
+        self.assertNotIn('powercalc', hass.config.components)
+        old, new = next(iter(mapping.items()))
+
+        async def refresh():
+            self.assertTrue(runtime.operation_lock.locked())
+
+        review = await runtime.native_yaml_prepare(hass, mapping, actor_id='b3-ordinary',
+            guard=lambda: None, refresh=refresh)
+        operation, fingerprint = review['operation_id'], review['fingerprint']
+        plan = runtime.reviews[operation].plan
+        baseline, composition = runtime.preparations.resolve_composition(plan.native_inputs)
+        self.assertIs(type(composition), self.module('native_template_state_composition').TemplateStateComposition)
+        encoded = self.module('native_template_composition').encode_composition(composition, baseline)
+        self.assertEqual(encoded['profile'], 'template_state_binding_v3')
         self.assertEqual(composition.state_config_program.sha256, composition.coverage_sha256)
-        for value in (5, 7):
-            await self.stimulus(value)
-
-        async def caller():
-            async with runtime.operation_lock:
-                async def effect():
-                    session = await factory.bind_prepared(hass, operation, plan,
-                        guard=lambda: None, refresh=refresh)
-                    try:
-                        self.assertEqual(session.chain.baseline.receipt_json, original_json)
-                        self.assertEqual(session.composition, composition)
-                        return await session.apply()
-                    finally:
-                        session.close()
-                return await self.module('recovery_controller')._drain_restore(effect())
-
-        result = await hass.async_create_task(caller(), 'confirm actual YAML review', eager_start=False)
-        self.assertEqual(result.status, 'applied')
-        for old, new in mapping.items():
-            self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
-        for value in (5, 7):
-            await self.stimulus(value)
-        inspected = await runtime.recovery_inspect(hass, operation, plan.fingerprint,
+        self.assertEqual(baseline.receipt.changed_domains, ('template',))
+        self.assertEqual(review['entity_count'], 1)
+        original_json = baseline.receipt_json
+        await self.stimulus(5)
+        result = await runtime.native_yaml_apply(hass, operation, fingerprint, actor_id='b3-ordinary',
             guard=lambda: None, refresh=refresh)
-        self.assertTrue(inspected['eligible'])
-        restored = await runtime.native_yaml_reverse(hass, operation, plan.fingerprint,
+        self.assertEqual(result['state'], 'applied', result)
+        self.assertIsNone(self.f.entity.async_get(old))
+        self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
+        await self.stimulus(7)
+        inspected = await runtime.recovery_inspect(hass, operation, fingerprint,
             guard=lambda: None, refresh=refresh)
-        self.assertEqual(restored['state'], 'rolled_back')
+        self.assertTrue(inspected['eligible'], inspected)
+        restored = await runtime.recovery_restore(hass, operation, fingerprint,
+            guard=lambda: None, refresh=refresh)
+        self.assertEqual(restored['state'], 'rolled_back', restored)
         self.assertEqual((self.f.root / 'template.yaml').read_bytes(), original)
         baseline, reopened = runtime.preparations.resolve_composition(plan.native_inputs)
         self.assertEqual(baseline.receipt_json, original_json)
         self.assertEqual(reopened, composition)
-        for old in mapping:
-            self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
-        for value in (5, 7):
-            await self.stimulus(value)
+        self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
+        self.assertIsNone(self.f.entity.async_get(new))
+        await self.stimulus(11)
         history = self.module('history_guard').NativeHistoryGuard(
             self.module('recorder_guard').NativeRecorderGuard(hass))
         self.assertTrue(await history.verify(composition.source_history))
         self.assertTrue(await history.verify(composition.consumer_history))
-        print('B3_ORDINARY_EVIDENCE inspect=eligible inverse=rolled_back source_history=verified consumer_history=verified', flush=True)
+        print('B3_ORDINARY_EVIDENCE profile=template_state_binding_v3 inspect=eligible inverse=rolled_back source_history=verified consumer_history=verified', flush=True)
