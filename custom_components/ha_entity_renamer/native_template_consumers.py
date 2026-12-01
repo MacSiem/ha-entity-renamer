@@ -81,7 +81,7 @@ _BINARY_PINS['2026.11.0'] = {'components/template/binary_sensor.py': 'd999778cef
 
 def native_coordinators(hass):
     from homeassistant.const import __version__
-    if __version__ in ('2026.11.0', '2026.11.1'):
+    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3'):
         from homeassistant.components.template.helpers import DATA_COORDINATORS
     else:
         from homeassistant.components.template import DATA_COORDINATORS
@@ -124,6 +124,10 @@ class TemplateConsumerRow:
     reason: str = 'runtime_variant_unverified'
 
 
+def _cleanup_entity_owned(version):
+    return version in ('2026.11.0', '2026.11.1', '2026.12.0b3')
+
+
 def _cleanup_index(native, entity, tracker):
     """Bind the one actual native tracker cleanup without calling it."""
     from homeassistant.components.template.template_entity import TemplateEntity
@@ -131,7 +135,7 @@ def _cleanup_index(native, entity, tracker):
     _need(entity._template_result_info is tracker and type(entity._on_remove) is list,
           'native_cleanup_owner_changed')
     owner, method = ((entity, TemplateEntity._async_remove_template_result_info)
-                     if native.version in ('2026.11.0', '2026.11.1') else
+                     if _cleanup_entity_owned(native.version) else
                      (tracker, TrackTemplateResultInfo.async_remove))
     matches = [(i, callback) for i, callback in enumerate(entity._on_remove)
                if _bound(callback, owner, method)]
