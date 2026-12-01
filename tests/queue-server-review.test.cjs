@@ -113,25 +113,25 @@ test('review names admitted dashboard changes in both languages before apply',as
   assert.equal(writes(f).length,0);
 });
 
-test('server review displays specific scan limitations without presenting them as dependencies',async t=>{
-  const f=await fixture(t,'pl');
-  f.review.dependencies.coverage=[{source:'custom:example',status:'UNKNOWN',reason:'integration_code_not_enumerated',blockers:[]},
+for (const language of ['en','pl']) test(`scan limitations provide source-specific manual checks ${language}`,async t=>{
+  const f=await fixture(t,language);
+  f.review.dependencies.coverage=[{source:'dashboard',status:'UNKNOWN',reason:'dynamic_reference_unverified',blockers:[]}, {source:'yaml_sources',status:'UNKNOWN',reason:'dynamic_reference_unverified',blockers:[]}, {source:'automation',status:'UNKNOWN',reason:'dynamic_reference_unverified',blockers:[]}, {source:'custom:example',status:'UNKNOWN',reason:'integration_code_not_enumerated',blockers:[]},
     {source:'external',status:'UNKNOWN',reason:'external_consumers_not_enumerated',blockers:[]}];
   await f.card._prepareMigration();
   let dialog=f.card.shadowRoot.querySelector('[role="dialog"]');
-  assert.match(dialog.textContent,/Ograniczenia skanowania/);assert.match(dialog.textContent,/custom:example/);
-  assert.match(dialog.textContent,/Sama ich obecność nie dowodzi zależności/);
+  for (const step of (language==='pl' ? ['karty pulpitów','pliki YAML','wyzwalacze, warunki i działania automatyzacji','aplikacje i odbiorców zewnętrznych'] : ['dashboard cards','YAML files','automation triggers, conditions and actions','external applications and consumers'])) assert.ok(dialog.textContent.includes(step));
+  assert.match(dialog.textContent,/custom:example/);
   assert.ok(f.card.shadowRoot.getElementById('applyMigration'));assert.equal(writes(f).length,0);
   f.card.hass={...f.hass,language:'en'};dialog=f.card.shadowRoot.querySelector('[role="dialog"]');
   assert.match(dialog.textContent,/Scan limitations/);assert.match(dialog.textContent,/does not by itself prove a dependency/);
 });
 
-test('unsupported entry shows source and selected reference without a write',async t=>{
-  const f=await fixture(t,'pl');
+for (const language of ['en','pl']) test(`unsupported entry shows manual check ${language}`,async t=>{
+  const f=await fixture(t,language);
   f.handlers['ha_entity_renamer/prepare']=()=>Promise.reject({code:'unsupported_config_entry',
     message:JSON.stringify({sources:[{domain:'custom_example',entry_id:'entry-1',references:['sensor.a'],reasons:['unsupported_helper_reference']}]})});
   await f.card._prepareMigration();const dialog=f.card.shadowRoot.querySelector('[role="dialog"]');
-  assert.match(dialog.textContent,/Wpis konfiguracji/);assert.match(dialog.textContent,/custom_example/);
+  assert.match(dialog.textContent,language==='pl'?/Ręcznie sprawdź wpis konfiguracji/:/Manually check the configuration entry/);assert.match(dialog.textContent,/custom_example/);
   assert.match(dialog.textContent,/entry-1/);assert.match(dialog.textContent,/sensor.a/);
   assert.equal(f.card.shadowRoot.getElementById('applyMigration'),null);assert.equal(writes(f).length,0);
 });
@@ -142,6 +142,7 @@ for (const language of ['en','pl']) test(`state trigger refusal names the affect
     message:JSON.stringify({automation:'automation.watcher',script:'script.selected'})});
   await f.card._prepareMigration();const dialog=f.card.shadowRoot.querySelector('[role="dialog"]');
   assert.match(dialog.textContent,language==='pl' ? /obserwuje stan tego skryptu/ : /monitors this script’s state/);
+  assert.match(dialog.textContent,language==='pl' ? /Ręcznie sprawdź wyzwalacz automatyzacji i odwołanie do stanu skryptu/ : /Manually check the automation trigger and the script state reference/);
   assert.match(dialog.textContent,/automation\.watcher/);assert.match(dialog.textContent,/script\.selected/);
   assert.equal(f.card.shadowRoot.getElementById('applyMigration'),null);assert.equal(writes(f).length,0);
 });
@@ -201,11 +202,12 @@ for (const language of ['en', 'pl']) test(`result and finish preserve exact cove
   let result=f.card.shadowRoot.querySelector('.apply-result');assert.equal(f.card._migration.stage,'applied');
   assert.ok(result.textContent.includes(source));assert.ok(result.textContent.includes(reason));assert.ok(result.textContent.includes('<blocked>'));
   assert.ok(result.textContent.includes('specific_denial'));
+  const externalStep=language==='pl'?'aplikacje i odbiorców zewnętrznych':'external applications and consumers';assert.ok(result.textContent.includes(externalStep));
   assert.equal(result.querySelector('img,svg'),null);assert.ok(!result.textContent.includes('known —'));
   assert.match(result.textContent,language==='pl'?/nie potwierdza niezależnie zachowania historii Recorder i statystyk/:/does not independently confirm preservation of Recorder history and statistics/);
   assert.match(result.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
   f.card._finishMigration();let summary=f.card.shadowRoot.querySelector('.msg');assert.ok(summary.textContent.includes(source));assert.ok(summary.textContent.includes(reason));
-  assert.equal(summary.querySelector('img,svg'),null);assert.match(summary.textContent,language==='pl'?/powrotu nowych próbek/:/return of new samples/);
+  assert.ok(summary.textContent.includes(externalStep));assert.equal(summary.querySelector('img,svg'),null);assert.match(summary.textContent,language==='pl'?/powrotu nowych próbek/:/return of new samples/);
   assert.match(summary.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
   assert.equal(f.card._renameQueue.length,0);assert.equal(writes(f).length,1);
   f.card.hass={...f.hass,user:{id:'another',is_admin:true}};assert.equal(f.card.shadowRoot.textContent.includes(source),false);
@@ -216,8 +218,9 @@ for (const language of ['en', 'pl']) test(`prewrite refusal reports unavailable 
   f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
   await f.card._applyMigration();assert.equal(f.card._migration.stage,'refused');
   const reason=language==='pl'?/Serwer nie podał konkretnego powodu tej odmowy/:/server did not provide a specific reason for this refusal/;
-  assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);f.card._finishMigration();
-  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(f.card._renameQueue.length,1);
+  const step=language==='pl'?/Ręcznie sprawdź konfigurację objętą zmianą i odwołania do encji/:/Manually check the affected configuration and entity references/;
+  assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,step);f.card._finishMigration();
+  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.match(f.card.shadowRoot.querySelector('.msg').textContent,step);assert.equal(f.card._renameQueue.length,1);
 });
 
 for (const language of ['en', 'pl']) test(`source refusal requires independent prewrite inspection ${language}`,async t=>{
@@ -237,7 +240,7 @@ for (const language of ['en', 'pl']) test(`validated refusal details use the sam
   await f.card._applyMigration();f.card._migration.scriptTriggerDetails={automation:'automation.example',script:'script.example'};
   f.card.render();const before=f.card.shadowRoot.querySelector('.apply-result').textContent;
   f.card._finishMigration();const after=f.card.shadowRoot.querySelector('.msg').textContent;
-  for(const value of ['automation.example','script.example',language==='pl'?'obserwuje stan tego skryptu':'monitors this script’s state']) {assert.ok(before.includes(value));assert.ok(after.includes(value));}
+  for(const value of ['automation.example','script.example',language==='pl'?'obserwuje stan tego skryptu':'monitors this script’s state',language==='pl'?'Ręcznie sprawdź wyzwalacz automatyzacji':'Manually check the automation trigger']) {assert.ok(before.includes(value));assert.ok(after.includes(value));}
 });
 
 test('lost apply response uses status/inspect only, retaining unknown and locking queue',async t=>{
