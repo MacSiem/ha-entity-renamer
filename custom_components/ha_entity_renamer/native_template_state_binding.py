@@ -706,7 +706,7 @@ async def async_observe_accepted_state_bindings(hass, chain, program, *, guard,
         _need(accepted_prefix == accepted_state_prefix(chain, program, input_state=state, **arguments),
               'template_state_accepted_head_changed')
     check()
-    runtime = _StateRuntime(hass)
+    runtime = _StateRuntime(hass, state_program=program)
     _need(runtime.native.version == receipt.version, 'template_state_native_version_changed')
     await _settled_executor(hass, runtime.sources)
     check()

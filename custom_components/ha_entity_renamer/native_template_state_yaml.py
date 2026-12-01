@@ -348,7 +348,7 @@ class NativeTemplateStateYAMLRuntimeReadback:
         self.receipt, self._last_runtime = chain.original_receipt, None
         self.entry_witness = entry_witness
         self.runtime_original = False
-        self.native = _StateRuntime(hass)
+        self.native = _StateRuntime(hass, state_program=self.program)
         _need(self.native.native.version == self.receipt.version,
               'template_state_native_version_changed')
         _need(chain.yaml_index is not None, 'template_state_yaml_step_required')
