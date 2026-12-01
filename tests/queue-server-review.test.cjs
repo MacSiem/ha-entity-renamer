@@ -191,6 +191,33 @@ test('apply sends only retained identity once and refreshes registry plus journa
   f.card._finishMigration();assert.equal(f.card._renameQueue.length,0);assert.equal(f.card._migration,null);
 });
 
+for (const language of ['en', 'pl']) test(`result and finish preserve exact coverage and history limits ${language}`, async t => {
+  const f=await fixture(t,language);const source='<img src=x>';const reason='<svg/onload=alert(1)>';
+  f.review.dependencies.coverage=[{source,status:'UNKNOWN',reason,blockers:['<blocked>']},
+    {source:'denied',status:'DENIED',reason:'specific_denial',blockers:[]},
+    {source:'external',status:'UNKNOWN',reason:'external_consumers_not_enumerated',blockers:[]},
+    {source:'known',status:'COMPLETE',reason:'verified',blockers:[]}];
+  await f.card._prepareMigration();await f.card._applyMigration();
+  let result=f.card.shadowRoot.querySelector('.apply-result');assert.equal(f.card._migration.stage,'applied');
+  assert.ok(result.textContent.includes(source));assert.ok(result.textContent.includes(reason));assert.ok(result.textContent.includes('<blocked>'));
+  assert.ok(result.textContent.includes('specific_denial'));
+  assert.equal(result.querySelector('img,svg'),null);assert.ok(!result.textContent.includes('known —'));
+  assert.match(result.textContent,language==='pl'?/nie potwierdza niezależnie zachowania historii Recorder i statystyk/:/does not independently confirm preservation of Recorder history and statistics/);
+  assert.match(result.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
+  f.card._finishMigration();let summary=f.card.shadowRoot.querySelector('.msg');assert.ok(summary.textContent.includes(source));assert.ok(summary.textContent.includes(reason));
+  assert.equal(summary.querySelector('img,svg'),null);assert.match(summary.textContent,language==='pl'?/powrotu nowych próbek/:/return of new samples/);
+  assert.match(summary.textContent,language==='pl'?/żądane pola rejestru są zgodne/:/requested registry fields match/);
+  assert.equal(f.card._renameQueue.length,0);assert.equal(writes(f).length,1);
+  f.card.hass={...f.hass,user:{id:'another',is_admin:true}};assert.equal(f.card.shadowRoot.textContent.includes(source),false);
+});
+
+test('refused result remains refused after Finish and preserves queue',async t=>{
+  const f=await fixture(t);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._applyMigration();assert.equal(f.card._migration.stage,'refused');f.card._finishMigration();
+  assert.match(f.card.shadowRoot.querySelector('.msg').textContent,/refusal before applying any changes/);assert.equal(f.card._renameQueue.length,1);
+});
+
 test('lost apply response uses status/inspect only, retaining unknown and locking queue',async t=>{
   const f=await fixture(t);await f.card._prepareMigration();
   f.handlers['ha_entity_renamer/apply']=()=>Promise.reject(new Error('lost response'));
