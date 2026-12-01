@@ -781,6 +781,25 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await baseline()
             if external:
                 meter_before, cost_before = capture_costs(mapping)
+            # Synthetic diagnostics for every helper position during recovery.
+            from custom_components.ha_entity_renamer.helper_transaction import HelperTransactionAdapter
+            from custom_components.ha_entity_renamer.helper_native import read_entry
+            original_helper_inspect = HelperTransactionAdapter.inspect
+            async def diagnostic_helper_inspect(adapter, step, **kwargs):
+                position = await original_helper_inspect(adapter, step, **kwargs)
+                change = adapter._change(step)
+                current = read_entry(hass, change.before['identity']['entry_id'])
+                evidence.setdefault('helper_recovery_diagnostics', []).append({
+                    'position': str(position), 'before': change.before,
+                    'after': change.after, 'current': current})
+                save()
+                return position
+            self.addCleanup(setattr, HelperTransactionAdapter, 'inspect', original_helper_inspect)
+            HelperTransactionAdapter.inspect = diagnostic_helper_inspect
+            if external:
+                evidence['utility_before_inspect'] = {name: [str(x) for x in row]
+                    for name, row in meter_before.items()}
+                save()
             if public:
                 if browser_ui:
                     # This independent read-only oracle may have been idle for
