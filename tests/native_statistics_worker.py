@@ -271,12 +271,12 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     # Invoke the same native Recorder compiler on explicit, ordered future
     # periods. Values and state rows are real; statistics period timestamps
     # are synthetic so this is not evidence of the wall-clock scheduler.
-    from homeassistant.components.recorder.statistics import compile_statistics
+    from homeassistant.components.recorder.tasks import StatisticsTask
     first_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     async def compile_hour(hour):
         for start in (hour, hour + timedelta(minutes=55)):
-            assert await recorder.async_add_executor_job(compile_statistics, recorder, start, False)
-        await guard.snapshot(mapping)
+            recorder.queue_task(StatisticsTask(start, False))
+            await guard.snapshot(mapping)
     report('compiling_baseline', full_test='PENDING', statistics_periods='synthetic_future')
     await compile_hour(first_hour)
     before = await read(old)
