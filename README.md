@@ -37,7 +37,7 @@ report incomplete data rather than granting migration authority. See the
 ### Tested versions and scope
 
 The following historical results cover selected synthetic configurations of the unreleased
-candidate on earlier commits; they are not passes on the current exact commit. They do not establish compatibility with every setup or combination. Historical qualification details: [tested versions matrix](https://github.com/MacSiem/ha-entity-renamer/blob/main/docs/tested-versions-matrix.md) where available; the controlled HACS evidence was recorded at commit `1104eb2`.
+candidate on earlier commits; they are not passes on the current exact commit. They do not establish compatibility with every setup or combination. The controlled HACS evidence was recorded at [commit `1104eb2`](https://github.com/MacSiem/ha-entity-renamer/commit/1104eb2cd80f4d58b0012f5cf44b13d3b7b2ef51).
 
 | Versions | Tested scope and limits |
 |---|---|
