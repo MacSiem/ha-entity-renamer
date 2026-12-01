@@ -62,7 +62,8 @@ def install(name,**kwargs):
  sys.modules[mod.__name__]=mod
 async def evaluate(native,plans):
  async def observe(*a,**kw):return native
- install('native_discovery_inputs',async_observe_discovery_inputs=observe,
+ install('native_discovery_inputs',DiscoveryNativeWritePending=type('DiscoveryNativeWritePending', (ValueError,), {}),
+         async_observe_discovery_inputs=observe,
          assert_discovery_managers_current=lambda *a,**kw:None)
  install('helper_native',inventory=lambda *a:plans)
  # Optional runtime collection is outside this UNIT's structural binding scope.
@@ -92,7 +93,7 @@ async def evaluate(native,plans):
  install('native_discovery_consumers',async_observe_discovery_consumers=observe_consumers)
  install('yaml_runtime_observer',NativeYAMLRuntimeReadback=object,
          _pending_native_work=lambda *a,**kw:True)
- install('yaml_validation_worker',_normal=lambda x:x,_fingerprint=lambda x:'no_native')
+ install('yaml_validation_worker',_normal=lambda x:x,_fingerprint=lambda x:'no_native', _automation_key=lambda *a:None)
  ha=types.ModuleType('homeassistant');ha.__path__=[]
  c=types.ModuleType('homeassistant.const');c.__version__='2026.10.2'
  h=types.ModuleType('homeassistant.helpers');h.__path__=[]
@@ -188,6 +189,18 @@ class Pure(unittest.TestCase):
    with self.subTest(version=version):
     n,p=fixture();n.version=version
     self.assertEqual(self.bind(n,p).entries,1)
+ def test_b3_is_readonly_discovery_only_with_existing_guards(self):
+  n,p=fixture();n.version='2026.12.0b3'
+  self.refuses(n,p)
+  module=importlib.import_module(NAME+'.native_configentry_binding')
+  result=module.bind_discovery_source_consumer(n,p)
+  self.assertEqual(result.entries,1)
+  self.assertFalse(result.can_write)
+  self.assertFalse(result.can_promote)
+  p[0].before['options']['foreign']['nested'][1]=True
+  with self.assertRaises(module.SourceBindingError):module.bind_discovery_source_consumer(n,p)
+  n.version='2026.12.0b4'
+  with self.assertRaises(module.SourceBindingError):module.bind_discovery_source_consumer(n,p)
  def test_reordered_complete_plan_set_does_not_duplicate(self):
   source=[item('cfg-1'),item('cfg-2')]
   n,p=fixture(source,[plan(source[1]),plan(source[0])])

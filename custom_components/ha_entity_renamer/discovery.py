@@ -418,8 +418,8 @@ async def async_discover(hass, proposal, guard, *, _expected_yaml=None, _owned_s
         plans = inventory(hass, mapping)
         # Compare the full source and consumer sets before inventory markers
         # can describe ConfigEntries as complete (also disabled/unloaded rows).
-        from .native_configentry_binding import bind_source_consumer
-        bind_source_consumer(native, plans)
+        from .native_configentry_binding import bind_discovery_source_consumer
+        bind_discovery_source_consumer(native, plans)
         # Preserve all ConfigEntry/subentry planner markers, including domains
         # outside the rename target and unchanged consumers.
         markers = tuple(marker.code for plan in plans for marker in plan.markers)
