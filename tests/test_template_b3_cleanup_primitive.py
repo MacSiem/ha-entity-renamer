@@ -37,7 +37,9 @@ class B3CleanupPrimitive(fixture.NativeTemplateConsumerTests):
             self.assertEqual(observed, ['10'])
             await entity.async_remove()
             observed.clear()
-            await self.emit(7)
+            self.producer._attr_native_value = 7
+            self.producer.async_write_ha_state()
+            await hass.async_block_till_done()
             self.assertEqual(observed, [])
         finally:
             remove()
