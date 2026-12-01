@@ -510,6 +510,12 @@ def _template_source_projection(checked, root=None, *, full_state=False):
     all other native conversion/defaults/variables remain full source rows.
     """
     from homeassistant.components.template.const import PLATFORMS
+    from homeassistant.const import __version__
+    if __version__ == '2026.12.0b3' and 'template' in checked:
+        from homeassistant.components.template.const import TemplateConfigSections
+        sections = checked['template']
+        if type(sections) is not TemplateConfigSections or sections.has_invalid_sections is not False:
+            raise ValueError('template_native_sections_incomplete')
     rows = []
     for cfg in checked.get('template', ()):
         if cfg.raw_config is None or cfg.raw_blueprint_inputs is not None:
@@ -1200,7 +1206,7 @@ async def check(before_root, proposed_root, *, with_sources=False, powercalc_pro
                 stable_script_services=(), owned_script_services=(), mixed_powercalc=False):
     from homeassistant.const import __version__
     from homeassistant.scripts.check_config import async_check_config
-    if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+    if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
         return {'status': 'unsupported_runtime'}
     ordinary_template_state = (with_sources and template_state_program
         and template_source_profile == TEMPLATE_STATE_SOURCE_PROFILE
@@ -1208,6 +1214,8 @@ async def check(before_root, proposed_root, *, with_sources=False, powercalc_pro
         and not powercalc_profiles and not powercalc_candidate
         and not native_helpers and not stable_script_services and not owned_script_services
         and not mixed_powercalc)
+    if __version__ == '2026.12.0b3' and (not ordinary_template_state or registry_only_template):
+        return {'status': 'unsupported_runtime'}
     if __version__ == '2026.11.1' and not ordinary_template_state and (
             not powercalc_profiles or native_helpers or owned_script_services
             or not mixed_powercalc and (powercalc_candidate or template_source_profile is not None)):
