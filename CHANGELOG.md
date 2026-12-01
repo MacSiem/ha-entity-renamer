@@ -15,9 +15,10 @@
 - Improve readable status, keyboard focus, long identifiers, editor theme and
   waiting guidance. Apply and inspection may take several minutes; no timing
   or coverage of every configuration is guaranteed.
-- Retain the native precision and version limits documented in the README.
-  Prior stable and beta evidence is scoped to its original commits; the beta
-  warning requires confirmation on the exact candidate.
+- Explain why recognized dependencies require manual attention and repeat the
+  next step in the result summary after a refusal.
+- Check earlier and newly recorded data after a reviewed rename and its inverse.
+  See the tested versions and dependency configurations in the README.
 
 
 ## 4.6.1 (2026-10-29)

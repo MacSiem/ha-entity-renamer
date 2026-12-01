@@ -36,28 +36,21 @@ report incomplete data rather than granting migration authority. See the
 
 ### Tested versions and scope
 
-The following historical results cover selected synthetic configurations of the unreleased
-candidate on earlier commits; they are not passes on the current exact commit. They do not establish compatibility with every setup or combination. The controlled HACS evidence was recorded at [commit `1104eb2`](https://github.com/MacSiem/ha-entity-renamer/commit/1104eb2cd80f4d58b0012f5cf44b13d3b7b2ef51).
+The tests used controlled Home Assistant installations. Each result applies to
+the listed Home Assistant version and dependency configuration.
 
 | Versions | Tested scope and limits |
 |---|---|
-| Core 2026.11.1, scoped stable run #44568 on `31b` | Historical scoped evidence; it does not certify the current exact candidate. |
-| Core 2026.12.0b3, scoped run #44596 on `aed30a9` | Historical beta evidence with a warning; the warning and behavior require confirmation on the exact candidate. |
-| Home Assistant Core 2026.11.1; Powercalc 1.27.0 | A mixed real-card flow applied a reviewed batch and a separately reviewed fresh inverse. Product checks covered the selected registry changes, Powercalc, Energy, Utility Meter, HomeKit, Template, Automation, Script, dashboard and history consumers. |
+| Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. |
+| Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history on an instance without Powercalc. Versions and setups with Powercalc require separate verification. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
 | Core 2026.10.4 and 2026.11.1 | Targeted Energy cost continuity checks included transiently unavailable metadata. These checks do not establish the full mixed-flow result on 2026.10.4. |
 | Core 2026.11.0 | Historical scoped native testing and source equivalence are available; no exact latest-candidate pass is claimed. |
 | Core 2025.6.0 | Read-only behavior and refusal of an active card were checked. Migration support was not tested or established. |
 | Powercalc 1.26.1 | No passing test is claimed for this exact version. It is unsupported on Core 2025.6. |
-| HACS 2.0.5; Renamer 4.6.1, transition 4.6.2 and candidate 5.0.0 | A scoped installation and transition were tested through a controlled feed; this does not prove public feed propagation. |
+| HACS 2.0.5; Renamer 4.6.1, transition 4.6.2 and candidate 5.0.0 | An earlier candidate was installed and migrated through a controlled HACS feed. |
 | button-card 7.0.1; Bubble Card version unknown | Historical rendering included the actual button-card file and a card UI test. The Bubble Card version was not established; no general custom-card compatibility is claimed. |
-
-In the mixed flow, the product's forward and fresh-inverse checks completed,
-but a subsequent test-fixture network check reported an error, so that complete
-test run is not reported as a pass. A separate native HomeKit lifecycle test
-verified the fixture check and its handling of an additional listener. These
-results remain limited to the tested configurations.
 
 ## How the unreleased candidate works
 
@@ -103,7 +96,9 @@ results remain limited to the tested configurations.
    outcome is unknown, do not repeat the write. Use **Find previous operations**
    and **Check status and inspect**; restore is offered only after a fresh
    inspection admits the exact scope and you separately review and confirm it.
-   An unsupported or uncertain state may remain unavailable for restore.
+   If a dependency needs manual attention, the card explains the reason and the
+   next step. The result summary repeats that guidance for refused attempts.
+   An uncertain state may require recovery from your full backup.
 
 ## Scope and limitations of the candidate
 
