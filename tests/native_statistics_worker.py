@@ -235,8 +235,13 @@ async def late_statistics_birth(hass, recorder, guard, io, bridge, meter, old, n
 def read_history(recorder, entity_id):
     """Independent, read-only physical Recorder rows and their metadata."""
     def serialize(row):
-        return {c.name: (v.isoformat() if isinstance(v := getattr(row, c.name), datetime) else v)
-                for c in row.__table__.columns}
+        def value(v):
+            if isinstance(v, datetime):
+                return v.isoformat()
+            if isinstance(v, bytes):
+                return {'bytes_hex': v.hex()}
+            return v
+        return {c.name: value(getattr(row, c.name)) for c in row.__table__.columns}
     with session_scope(session=recorder.get_session(), read_only=True) as session:
         state_meta = session.execute(select(StatesMeta).where(
             StatesMeta.entity_id == entity_id)).scalar_one_or_none()
@@ -285,6 +290,7 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     assert any(row['state'] == '42' for row in before['states'])
     assert before['long'][-1]['state'] == 42
     LATE_EVIDENCE['baseline'] = before
+    report('baseline_captured', full_test='PENDING')
     registry = er.async_get(hass)
     entry = registry.async_get(old)
     await io.flush('entity')
@@ -293,6 +299,8 @@ async def history_continuity(hass, recorder, guard, io, bridge, meter, old, new,
     assert (await bridge.inspect(prepared)).position == 'after'
     assert meter.entity_id == new and registry.async_get(new).id == entry.id
     moved = await read(new)
+    LATE_EVIDENCE['forward_readback'] = moved
+    report('forward_captured', full_test='PENDING')
     assert_migrated(before, moved, new)
     assert (await read(old)) == {'state_meta': None, 'stat_meta': None, 'states': [], 'short': [], 'long': []}
     meter._attr_native_value = 45
