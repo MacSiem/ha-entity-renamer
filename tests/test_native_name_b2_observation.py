@@ -13,7 +13,7 @@ class NativeNameObservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_device_selected_rows_membership_and_method_binding(self):
         from homeassistant.const import __version__
         from homeassistant.helpers import entity_registry as er
-        if __version__ not in ('2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('paired Core versions')
         f = fixtures.NativeBaselineTests('test_actual_native_serialization_and_store_full_baseline')
         await f.asyncSetUp()
@@ -39,11 +39,11 @@ class NativeNameObservationTests(unittest.IsolatedAsyncioTestCase):
         f.entity.async_update_entity(other.entity_id, device_id=f.native_device.id)
         with self.assertRaises(ValueError):
             observer.verify(change, before)
-        if __version__ == '2026.12.0b2':
+        if __version__ in ('2026.12.0b2', '2026.12.0b3'):
             with patch.object(er, 'async_get_legacy_friendly_name', lambda *_args, **_kw: None):
                 with self.assertRaises(ValueError):
                     observer.capture(change)
-        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+        with patch('homeassistant.const.__version__', '2026.12.0b4'):
             with self.assertRaises(ValueError):
                 observer.capture(change)
 
@@ -56,7 +56,7 @@ class NativeActiveNameObservationTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         from homeassistant.setup import async_setup_component
         import test_native_helper_quiescence as setup
-        if __version__ not in ('2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('paired Core versions')
         f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_mutations_setup_and_reverse')
         await f.asyncSetUp()

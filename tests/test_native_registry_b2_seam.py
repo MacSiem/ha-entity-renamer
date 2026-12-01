@@ -11,7 +11,7 @@ import test_native_input_baseline as fixtures
 class RegistrySeamTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_io_update_and_refusals(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.1', '2026.12.0b2', '2026.12.0b3'):
             self.skipTest('paired Core versions only')
         f = fixtures.NativeBaselineTests('test_actual_native_serialization_and_store_full_baseline')
         await f.asyncSetUp()
@@ -48,12 +48,12 @@ class RegistrySeamTests(unittest.IsolatedAsyncioTestCase):
         raw = Path(f.entity._store.path).read_bytes()
         self.assertEqual(json.loads(raw)['data'], io.document('entity'))
         await io.disk('entity')
-        if __version__ == '2026.12.0b2':
+        if __version__ in ('2026.12.0b2', '2026.12.0b3'):
             await io.settle()
             from homeassistant.helpers import entity_registry as er
             with patch.object(er.EntityRegistry, 'async_get', lambda *_: None):
                 with self.assertRaisesRegex(nr.RegistryConflict, 'b2_registry_runtime_changed'):
                     io.document('entity')
-        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+        with patch('homeassistant.const.__version__', '2026.12.0b4'):
             with self.assertRaisesRegex(nr.RegistryConflict, 'unsupported_registry_runtime'):
                 nr.NativeRegistryIO(f.hass)
