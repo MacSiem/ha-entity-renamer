@@ -194,8 +194,15 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         original_mutate, calls = io.mutate, []
         effect_errors = []
         original_apply = adapter.apply
+        foreign = []
 
         async def diagnosed_apply(step, guard):
+            from homeassistant.const import __version__
+            if not foreign and __version__ == '2026.11.1':
+                foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
+                    identifiers={('input_boolean', 'coordinator-unrelated')}, name='Unrelated'))
+                await f.device._store.async_save(f.device._data_to_save())
+                await f.hass.async_block_till_done()
             try:
                 return await original_apply(step, guard)
             except Exception as err:
@@ -241,6 +248,9 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         reopened = rr.RegistryReceiptChain.reopen(reopened_store, operation, final.plan,
                                                  f.receipt, digests)
         observed = await observe()
+        if foreign:
+            self.assertIsNotNone(f.device.async_get(foreign[0].id))
+            self.assertEqual(reopened._reconstruct()[2], 5)
         reopened.expected(tx.PhaseContext(final, 0), tuple(rr.RegistryRawObservation(
             item.key, item.raw, item.identity) for item in observed.files))
 
