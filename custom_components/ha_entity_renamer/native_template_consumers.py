@@ -159,8 +159,75 @@ class TemplateConsumers:
         return False  # this component supplies row proofs, no whole-family gate
 
 
+# Source pins are private to the ordinary b3 state-program adapter.
+_B3_PLAIN_PINS = {
+    'components/sensor/__init__.py': 'c32317e129eefa68737de087264f046bfd719475d8761f74646b3dd0ef2c5cf2',
+    'components/sensor/entity.py': '1cdd530e0b132fb5dba362eeadf2ff31516e0dbdbcfec5faccdc8a88b350c264',
+    'components/template/__init__.py': '6c8dcf4948b09e71a12232f14db6cba5bcdab11a7066cc2e89c1c209f4404ccb',
+    'components/template/binary_sensor.py': '69d005a8bd1dc0efbe94817943f58acf7229a2e6e263f6b04af7da409b35699a',
+    'components/template/config.py': 'fe11086ea475f53fd5a38b8a030f3faeef918d6e49a26d510af93ecd30a6efab',
+    'components/template/const.py': '66139473e9d8139b3641bc473ab3b9499701d2985449d2b90f5451e70959fc80',
+    'components/template/coordinator.py': 'e154d39eea81966548e58e04b2d34c7099a9ddc3188333e27c5eaa0b640c64ff',
+    'components/template/entity.py': '9e666c3f2469edbedc16026e98e3331e3da7a2b56bc75b210d86f3c87c6c0c2a',
+    'components/template/helpers.py': '1da6e0b6eb88e8f9ac6f37975aa93345a6429ccba3ae4976014b7e5b6ec011fc',
+    'components/template/sensor.py': '933ec3976e0ad3e76a762a70aa46adb65bf64cd8710854604f575bb4eb0f291c',
+    'components/template/template_entity.py': '4897195f323a8682386149a7d4f66a344c27b188a7c854ba1564ad9172fc6ff8',
+    'components/template/trigger_entity.py': 'c1aabb0fa5e853b334416d2c7aae40ba1518e3750ec89b09978c6ec3fcf16660',
+    'config_entries.py': '7b8886fb2d1f6b18040f24a249cb24a7a97a73d1962055b8f07501d7011e412e',
+    'core.py': 'cf2ec4cc9c72ec948b16f3aed56eb0d4525a5bebfb6765a3ab37f5d24d2f4ed9',
+    'helpers/config_validation.py': '2cbba2fff6f0d7e3e8806cd1f88fbcf12f88883993be38276ffc3879c5cc1ccc',
+    'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
+    'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
+    'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
+    'helpers/event.py': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
+    'helpers/template/helpers.py': 'e3118ea005f49b0b07ac8639fbadb66a7c12b4830d7d37bff28f7570ef5c0604',
+    'helpers/trigger_template_entity.py': '2743a744f188abdfbd0bac0456ae9e820ff7e7a8fcd46a28a1b06ff1bd714944',
+}
+
+def _b3_plain_program(program):
+    """Qualify source data only; the root must separately authenticate its seal."""
+    from .template_state_program import StateConfigProgram, _pairs
+    _need(type(program) is StateConfigProgram, 'native_plain_program_required')
+    try:
+        before, after = json.loads(program.original_json), json.loads(program.candidate_json)
+        for doc in (before, after):
+            _need(type(doc) is dict and set(doc) == {'profile', 'rows', 'inventory'}
+                  and doc['profile'] == 'template_state_config_program_v1'
+                  and type(doc['rows']) is list and len(doc['rows']) == 1, 'native_plain_program_scope')
+            domain, key, semantic = doc['rows'][0]
+            _need(domain == 'template.sensor' and type(key) is str
+                  and type(semantic) is list and len(semantic) == 4
+                  and semantic[:2] == ['template_state_entity_v3', 'sensor'], 'native_plain_program_scope')
+            context, entity = dict(_pairs(semantic[2])), dict(_pairs(semantic[3]))
+            _need(all(k == 'unique_id' or not v for k, v in context.items())
+                  and set(entity) <= {'state', 'name', 'unique_id', 'unit_of_measurement',
+                    'device_class', 'state_class', 'availability', 'attributes', 'icon', 'picture',
+                    'variables', 'last_reset', 'device_id', 'default_entity_id', 'object_id',
+                    'raw_configs', 'raw_blueprint_inputs'}
+                  and all(not v for k, v in entity.items() if k not in ('state', 'name', 'unique_id', 'raw_configs'))
+                  and all(type(entity.get(k)) is dict and set(entity[k]) == {'$template'}
+                          and type(entity[k]['$template']) is str for k in ('state', 'name')),
+                  'native_plain_program_scope')
+            inventory = doc['inventory']
+            _need(type(inventory) is list and len(inventory) == 2
+                  and {row[0] for row in inventory} == {'template.state', 'template.sensor'}
+                  and any(row[:2] == [domain, key] for row in inventory), 'native_plain_program_scope')
+        _need(before['rows'][0][:2] == after['rows'][0][:2]
+              and type(program.physical_keys) is tuple and set(program.physical_keys) <= {tuple(before['rows'][0][:2])}
+              and len(program.source_locations) == 1
+              and tuple(program.source_locations[0][:2]) == tuple(before['rows'][0][:2])
+              and type(program.source_locations[0][2]) is str and program.source_locations[0][2].endswith('.yaml')
+              and type(program.source_locations[0][3]) is int and program.source_locations[0][3] > 0
+              and type(program.source_locations[0][4]) is str and len(program.source_locations[0][4]) == 64
+              and json.loads(program.variable_locators_json) == []
+              and [[d, k, semantic] for d, k, semantic, _ in program.rows(frozenset(dict(program.mapping)))] == after['rows'],
+              'native_plain_program_scope')
+    except (TypeError, KeyError, IndexError, json.JSONDecodeError):
+        _need(False, 'native_plain_program_scope')
+
+
 class _Native:
-    def __init__(self, hass):
+    def __init__(self, hass, *, state_program=None):
         from homeassistant.const import __version__
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers import event, entity_platform as ep
@@ -168,10 +235,13 @@ class _Native:
         from homeassistant.helpers import template as ht, config_validation as cv
         from .native_utility_setup_audit import _SOURCES
         pin = '2026.11.0' if __version__ == '2026.11.1' else __version__
-        _need(type(hass) is HomeAssistant and pin in _PINS, 'native_runtime_unverified')
+        b3_plain = __version__ == '2026.12.0b3' and state_program is not None
+        if b3_plain:
+            _b3_plain_program(state_program)
+        _need(type(hass) is HomeAssistant and (pin in _PINS or b3_plain), 'native_runtime_unverified')
         self.hass, self.version = hass, __version__
         self.root = Path(import_module('homeassistant').__file__).resolve().parent
-        self.pins = {**_SOURCES[pin], **_PINS[pin], **_BINARY_PINS[pin]}
+        self.pins = dict(_B3_PLAIN_PINS) if b3_plain else {**_SOURCES[pin], **_PINS[pin], **_BINARY_PINS[pin]}
         self.binary_module, self.template_module, self.cv = binary_sensor, ht, cv
         self.boolean_module = import_module('homeassistant.helpers.template' if __version__ == '2025.6.0'
                                             else 'homeassistant.helpers.template.helpers')
@@ -219,7 +289,7 @@ class _Native:
             (event, '_async_track_state_change_event'),
             (event, '_async_track_event'), (event, '_remove_listener'),
             (event, '_async_dispatch_entity_id_event'), (ep, 'async_get_platforms')]
-        if __version__ in ('2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3'):
             self.refs += [(te.TemplateEntity, '_async_remove_template_result_info'),
                           (te.TemplateEntity, 'async_entity_id_changed')]
         if __version__ == '2025.6.0':
