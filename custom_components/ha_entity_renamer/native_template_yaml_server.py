@@ -16,7 +16,7 @@ from .const import DATA_RUNTIME
 from .transaction import Refused, Plan, Step, PhaseContext, Position
 from .native_template_reverse import _authorize
 from .native_template_forward import _UnchangedConsumers
-from .native_input_baseline import _drained, _Managers, NativeInputBaseline
+from .native_input_baseline import _drained, _Managers, NativeInputBaseline, NativeInputFile
 from .native_input_observation import async_observe_native_inputs
 from .native_registry_receipts import (RegistryReceiptChain, RegistryReceiptError,
     RegistryRawObservation, native_registry_receipt_store)
