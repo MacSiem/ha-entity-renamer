@@ -41,3 +41,31 @@ test('Polish notice follows language and remains independent of help settings',(
   f.card._hass={...f.card._hass,user:null};f.card.render();assert.equal(f.root.querySelector('.bridge-notice'),null);
  }finally{f.dom.window.close();}
 });
+
+test('notice follows current authority and preserves each administrator preference',()=>{
+ for(const language of ['en','pl']) {
+  const f=fixture();try {
+   const hass={...f.card._hass,connection:{},callWS:async()=>[]};
+   f.card._lang=language;f.card.hass=hass;
+   assert.ok(f.root.querySelector('.bridge-notice'));
+   f.root.querySelector('#bridgeNoticeDismiss').click();
+   const key=f.card._bridgeNotice.key;
+   assert.equal(f.storage.getItem(key),'1');
+   for(const user of [{id:'first',is_admin:false},{id:'first'},null,{id:'',is_admin:true}]) {
+    f.card.hass={...hass,user};
+    assert.equal(f.root.querySelector('.bridge-notice, #bridgeNoticeOpen'),null);
+    assert.equal(f.card._bridgeNoticePreference(),null);
+    f.card._setBridgeNoticeDismissed(false);
+    assert.equal(f.storage.getItem(key),'1');
+   }
+   f.card.hass=hass;
+   assert.ok(f.root.querySelector('#bridgeNoticeOpen'));
+   f.root.querySelector('#bridgeNoticeOpen').click();
+   assert.ok(f.root.querySelector('.bridge-notice'));
+   assert.equal(f.storage.getItem(key),'0');
+   f.card.hass={...hass,user:{id:'first',is_admin:false}};
+   f.card.hass=hass;
+   assert.ok(f.root.querySelector('.bridge-notice'));
+  }finally{f.dom.window.close();}
+ }
+});

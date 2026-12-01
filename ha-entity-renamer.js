@@ -1399,7 +1399,7 @@ class HAEntityRenamer extends HTMLElement {
   }
   _bridgeNoticePreference() {
     const id = this._hass?.user?.id;
-    if (typeof id !== 'string' || !id.trim()) return null;
+    if (this._hass?.user?.is_admin !== true || typeof id !== 'string' || !id.trim()) return null;
     const key = 'ha-entity-renamer-migration-notice-v1:' + encodeURIComponent(JSON.stringify([location.origin, id]));
     if (!this._bridgeNotice || this._bridgeNotice.key !== key) {
       let dismissed = false;
@@ -1414,9 +1414,9 @@ class HAEntityRenamer extends HTMLElement {
     const pl = this._lang === 'pl';
     if (state.dismissed) return `<button type="button" class="btn btn-outline bridge-reopen" id="bridgeNoticeOpen">${pl ? 'Informacja o migracji' : 'Migration information'}</button>`;
     return `<section class="bridge-notice" role="region" aria-labelledby="bridgeNoticeTitle">
-      <h2 id="bridgeNoticeTitle">${pl ? 'Informacja o przyszłej migracji' : 'Information about a future migration'}</h2>
+      <h2 id="bridgeNoticeTitle">${pl ? 'Informacja o migracji' : 'Migration information'}</h2>
       <p>${pl ? 'Entity Renamer przechodzi na jeden pakiet Integration (karta i backend). Ta aktualizacja przejściowa działa jak dotąd; nie usuwaj teraz obecnej instalacji.' : 'Entity Renamer is moving to one Integration package (card and backend). This transition update continues to work as before; do not remove your current installation now.'}</p>
-      <p>${pl ? 'Przed przyszłą migracją wykonaj pełną kopię zapasową Home Assistant i przeczytaj przewodnik. Nowa aktualizacja w HACS może wymagać jednorazowej migracji.' : 'Before the future migration, make a full Home Assistant backup and read the guide. A new HACS update may require a one-time migration.'}</p>
+      <p>${pl ? 'Przed migracją wykonaj pełną kopię zapasową Home Assistant i przeczytaj przewodnik. Nowa aktualizacja w HACS może wymagać jednorazowej migracji.' : 'Before migrating, make a full Home Assistant backup and read the guide. A new HACS update may require a one-time migration.'}</p>
       <a href="https://github.com/MacSiem/ha-entity-renamer/blob/main/MIGRATION.md" target="_blank" rel="noopener noreferrer">${pl ? 'Przewodnik migracji' : 'Migration guide'}</a>
       <button type="button" class="btn btn-outline" id="bridgeNoticeDismiss">${pl ? 'Zamknij informację' : 'Dismiss information'}</button>
     </section>`;
