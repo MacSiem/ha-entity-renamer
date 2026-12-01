@@ -56,7 +56,7 @@ class MemoryDurable:
             raise OSError('synthetic lost save acknowledgement')
 
 
-async def fixture(padding=0, deleted_count=0, version='2026.10.2'):
+async def fixture(padding=0, deleted_count=0, version='2026.10.2', device_collision_token=False):
     data = [
         {'entities': [{'id': 'one', 'entity_id': 'sensor.one', 'name': 'One',
                        'modified_at': 'original', 'opaque': {'keep': [False, 1.0]}},
@@ -84,6 +84,8 @@ async def fixture(padding=0, deleted_count=0, version='2026.10.2'):
             config_subentry_id=None, connections=[], created_at='created', disabled_by=None,
             disabled_by_undefined=False, identifiers=[], labels=[])
         data[2]['entries'][0]['domain'] = 'input_boolean'
+    if device_collision_token:
+        data[1]['devices'][0]['identifiers'] = [['input_boolean', 'selected-token']]
     schemas = [(1, 24 if version == '2026.11.1' else 23), (3, 4), (1, 5)]
     observations = tuple(receipts.RegistryRawObservation(key, raw({
         'key': key, 'version': schemas[i][0], 'minor_version': schemas[i][1],
@@ -688,9 +690,9 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fresh.accepted_documents()['core.device_registry'], document)
 
     async def test_active_device_confounds_keep_intent_unknown(self):
-        for confound in ('selected', 'member', 'shape', 'config', 'missing_return'):
+        for confound in ('selected', 'member', 'collision', 'shape', 'config', 'missing_return'):
             with self.subTest(confound=confound):
-                f = await fixture(version='2026.11.1')
+                f = await fixture(version='2026.11.1', device_collision_token=confound == 'collision')
                 items = f['observations']
                 for index in (0, 1):
                     phases = ['verified' if i < index else 'intent' if i == index else 'pending'
@@ -711,6 +713,8 @@ class RegistryReceiptTests(unittest.IsolatedAsyncioTestCase):
                     document['data']['devices'][0]['name_by_user'] = 'Not the returned value'
                 elif confound == 'member':
                     foreign['via_device_id'] = 'device'
+                elif confound == 'collision':
+                    foreign['identifiers'] = [['input_boolean', 'selected-token']]
                 elif confound == 'shape':
                     foreign['unknown_native_field'] = True
                 result[1] = replace(result[1], raw=raw(document))
