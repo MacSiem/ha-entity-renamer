@@ -392,7 +392,7 @@ def _runtime_rows_sample(hass, evidence, registry_rows, *, expected_projections=
 
 
 async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_automation=None,
-                                      propagate_pending=False):
+                                      propagate_pending=False, input_state=None):
     """Detached source/runtime observation before preparation; never a write fence.
 
     The exact ORIGINAL receipt guards all staging/auxiliary inputs. Existing
@@ -411,6 +411,14 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
     check()
     _need(type(evidence) is OriginalSourceEvidence)
     evidence.assert_receipt(receipt)
+    if input_state is not None:
+        from .accepted_input_state import AcceptedInputState
+        _need(type(input_state) is AcceptedInputState)
+    def source_check():
+        if input_state is None:
+            assert_validation_current(receipt)
+        else:
+            input_state.assert_current(receipt)
     def result(rows=(), blockers=(), tokens=()):
         return BoundSourceRuntime(evidence.sha256, rows, blockers, tokens)
     if evidence.ledger.findings:
@@ -419,11 +427,14 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
         observed = await async_observe_discovery_inputs(hass, guard=check)
         check()
         _need(observed.version == receipt.version and observed.config_root == receipt.config_root)
-        files = {path: (digest, device, inode) for path, digest, device, inode in receipt.source_files}
-        for row in observed.files:
-            _need(files.get('.storage/' + row.key) == (
-                hashlib.sha256(row.raw).hexdigest(), *row.identity[:2]))
-        await _settled_executor(hass, assert_validation_current, receipt)
+        if input_state is None:
+            files = {path: (digest, device, inode) for path, digest, device, inode in receipt.source_files}
+            for row in observed.files:
+                _need(files.get('.storage/' + row.key) == (
+                    hashlib.sha256(row.raw).hexdigest(), *row.identity[:2]))
+        else:
+            _need(input_state.matches_observed(observed))
+        await _settled_executor(hass, source_check)
         check()
     except PermissionError:
         raise
@@ -441,7 +452,7 @@ async def async_bind_original_runtime(hass, receipt, evidence, *, guard, owned_a
         first = _runtime_sample(hass, evidence, observed, owned_automation=owned_automation)
         await asyncio.sleep(0)
         check()
-        await _settled_executor(hass, assert_validation_current, receipt)
+        await _settled_executor(hass, source_check)
         check()
         assert_discovery_managers_current(hass, observed, guard=check)
         last = _runtime_sample(hass, evidence, observed, owned_automation=owned_automation)
