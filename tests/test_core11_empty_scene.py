@@ -37,8 +37,8 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_empty_loaded_scene_then_foreign_state_invalidates_fence(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.0', '2026.11.1'):
-            self.skipTest('Core 11 only')
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+            self.skipTest('paired Core versions')
         from homeassistant.setup import async_setup_component
         hass = self.f.hass
         self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))
@@ -62,8 +62,8 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.setup import async_setup_component
         from homeassistant.components.scene import DATA_COMPONENT
         from homeassistant.helpers.entity_platform import EntityPlatform
-        if __version__ not in ('2026.11.0', '2026.11.1'):
-            self.skipTest('Core 11 only')
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2'):
+            self.skipTest('paired Core versions')
         hass = self.f.hass
         self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))
         await hass.async_block_till_done()
