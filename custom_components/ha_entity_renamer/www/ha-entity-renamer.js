@@ -3527,7 +3527,8 @@ class HAEntityRenamer extends HTMLElement {
         operation_id: m.operation_id, fingerprint: m.fingerprint});
       if (!this._migrationCurrent(m)) return;
       if (result?.operation_id === m.operation_id && result?.fingerprint === m.fingerprint) m.applyState = result.state;
-    } catch (_) {
+    } catch (error) {
+      if (this._migrationCurrent(m) && error?.code === 'apply_source_runtime_unqualified') m.applyRefusalCode = error.code;
       // Missing ACK remains UNKNOWN, even a refusal after review consumption.
     } finally {
       this._endRecoveryRead(lifecycleRead);
@@ -3683,7 +3684,7 @@ class HAEntityRenamer extends HTMLElement {
     if (!m || m.busy || !['applied', 'restored', 'refused'].includes(m.stage) || m.restoreConsent || !this._migrationCurrent(m)) return;
     if (!m.recoveredIdentity && m.stage !== 'refused') { this._renameQueue = []; this._deviceRenameQueue = {}; this._impactResults = null; }
     if (m.lifecycleEntry) this._recoveryCardScope?.entries.delete(m.lifecycleEntry);
-    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails}};
+    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails, applyRefusalCode: m.applyRefusalCode}};
     this._migration = null; this.render();
   }
 
@@ -3712,6 +3713,11 @@ class HAEntityRenamer extends HTMLElement {
     return this._migrationText('The server did not provide a specific reason for this refusal.', 'Serwer nie podał konkretnego powodu tej odmowy.');
   }
 
+  _renderApplyRefusalReason(m) {
+    if (m.applyRefusalCode === 'apply_source_runtime_unqualified') return `<p>${this._migrationText('The Home Assistant sources used to prepare the plan could not be verified.', 'Nie udało się potwierdzić źródeł Home Assistant użytych do przygotowania planu.')}</p>`;
+    return !m.refusalDetails && !m.scriptTriggerDetails ? `<p>${_esc(this._refusalReasonUnavailable())}</p>` : '';
+  }
+
   _historyVerificationNotice() {
     return this._migrationText('This result does not independently confirm preservation of Recorder history and statistics or the return of new samples.', 'Ten wynik nie potwierdza niezależnie zachowania historii Recorder i statystyk ani powrotu nowych próbek.');
   }
@@ -3722,7 +3728,7 @@ class HAEntityRenamer extends HTMLElement {
       : summary.stage === 'restored'
         ? this._migrationText('Restored scope confirmed; original registry fields independently verified.', 'Wycofanie zakresu potwierdzone; oryginalne pola rejestru niezależnie zweryfikowane.')
         : this._migrationText('The server confirmed refusal before applying any changes.', 'Serwer potwierdził odmowę przed zastosowaniem zmian.');
-    return `<span>${_esc(result)}</span>${summary.stage === 'refused' ? `${this._renderRefusalDetails(summary)}${!summary.refusalDetails && !summary.scriptTriggerDetails ? `<p>${_esc(this._refusalReasonUnavailable())}</p>` : ''}` : ''}<p>${this._migrationText('Full dependency coverage is unconfirmed.', 'Pełne pokrycie zależności jest niepotwierdzone.')}</p>${this._renderCoverageLimitations(summary.coverage)}<p>${_esc(this._historyVerificationNotice())}</p>`;
+    return `<span>${_esc(result)}</span>${summary.stage === 'refused' ? `${this._renderRefusalDetails(summary)}${this._renderApplyRefusalReason(summary)}` : ''}<p>${this._migrationText('Full dependency coverage is unconfirmed.', 'Pełne pokrycie zależności jest niepotwierdzone.')}</p>${this._renderCoverageLimitations(summary.coverage)}<p>${_esc(this._historyVerificationNotice())}</p>`;
   }
 
   _renderMigrationReview(inverse = false) {
@@ -3813,7 +3819,7 @@ class HAEntityRenamer extends HTMLElement {
       <h2 id="migrationResultTitle">${this._migrationText('Dependency operation', 'Operacja zależności')}</h2>
       <p role="status">${m.stage === 'applying' ? this._migrationText('Applying the reviewed plan… This may take several minutes. Do not repeat the operation.', 'Wykonywanie zatwierdzonego planu… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.stage === 'restoring' ? this._migrationText('Restoring the confirmed scope… This may take several minutes. Do not repeat the operation.', 'Wycofywanie potwierdzonego zakresu… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.busy ? this._migrationText('Checking current status, inspection and registry… This may take several minutes. Do not repeat the operation.', 'Sprawdzanie bieżącego stanu, inspekcji i rejestru… Może to potrwać kilka minut. Nie powtarzaj operacji.') : m.stage === 'refused' ? this._migrationText('The server confirmed refusal before applying any changes.', 'Serwer potwierdził odmowę przed zastosowaniem zmian.') : m.stage === 'restored' ? this._migrationText('Restored scope confirmed; original registry fields independently verified.', 'Wycofanie zakresu potwierdzone; oryginalne pola rejestru niezależnie zweryfikowane.') : m.stage === 'applied' ? this._migrationText('Applied scope independently inspected; requested registry fields match.', 'Zastosowany zakres niezależnie sprawdzony; żądane pola rejestru są zgodne.') : m.inspectionIssue === 'interrupted' ? (m.lifecycleEntry?.pending?.kind === 'inspect' ? this._migrationText('The previous inspection is still in progress after the card or authority changed. Its result cannot be used; wait for it to finish before checking again.', 'Poprzednia inspekcja nadal trwa po zmianie karty lub uprawnień. Jej wynik nie może zostać użyty; poczekaj na zakończenie przed ponownym sprawdzeniem.') : this._migrationText('A previous inspection result cannot be used after the card or authority changed. The outcome remains unconfirmed. Check status and inspect again.', 'Wynik poprzedniej inspekcji nie może zostać użyty po zmianie karty lub uprawnień. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.')) : m.inspectionIssue === 'unavailable' ? this._migrationText('Inspection failed or returned a mismatched response. The outcome remains unconfirmed. Check status and inspect again.', 'Inspekcja nie powiodła się lub zwróciła niedopasowaną odpowiedź. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.') : m.inspectionIssue === 'registry' ? this._migrationText('Inspection returned, but a fresh registry read failed. The outcome remains unconfirmed. Check status and inspect again.', 'Inspekcja zwróciła wynik, ale świeży odczyt rejestru nie powiódł się. Wynik pozostaje niepotwierdzony. Sprawdź stan i inspekcję ponownie.') : m.recoveredIdentity && !m.inspection ? this._migrationText('Previous operation selected. Check status and inspect; do not repeat the write.', 'Wybrano poprzednią operację. Sprawdź stan i inspekcję; nie powtarzaj zapisu.') : this._migrationText('Partial or unknown outcome. Check status and inspect; do not repeat the write.', 'Wynik częściowy lub nieustalony. Sprawdź stan i inspekcję; nie powtarzaj zapisu.')}</p>
       <p>${this._migrationText('Full dependency coverage is unconfirmed. Restore covers only this current operation.', 'Pełne pokrycie zależności jest niepotwierdzone. Wycofanie obejmuje tylko bieżącą operację.')}</p>
-      ${m.stage === 'refused' ? `${this._renderRefusalDetails(m)}${!m.refusalDetails && !m.scriptTriggerDetails ? `<p>${_esc(this._refusalReasonUnavailable())}</p>` : ''}` : ''}
+      ${m.stage === 'refused' ? `${this._renderRefusalDetails(m)}${this._renderApplyRefusalReason(m)}` : ''}
       ${this._renderCoverageLimitations(m.review?.dependencies?.coverage)}
       <p>${_esc(this._historyVerificationNotice())}</p>
       ${m.recoveredIdentity ? `<p>${this._migrationText('A previous operation is available for fresh inspection. Apply consent was not retained; do not repeat the write.', 'Poprzednia operacja jest dostępna do świeżej inspekcji. Zgoda na zastosowanie nie została zachowana; nie powtarzaj zapisu.')}</p>` : ''}

@@ -220,6 +220,17 @@ for (const language of ['en', 'pl']) test(`prewrite refusal reports unavailable 
   assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(f.card._renameQueue.length,1);
 });
 
+for (const language of ['en', 'pl']) test(`source refusal requires independent prewrite inspection ${language}`,async t=>{
+  const f=await fixture(t,language);await f.card._prepareMigration();
+  f.handlers['ha_entity_renamer/apply']=()=>Promise.reject({code:'apply_source_runtime_unqualified'});
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'unknown'});
+  const reason=language==='pl'?/Nie udało się potwierdzić źródeł Home Assistant użytych do przygotowania planu/:/Home Assistant sources used to prepare the plan could not be verified/;
+  await f.card._applyMigration();assert.equal(f.card._migration.stage,'unknown');assert.doesNotMatch(f.card.shadowRoot.textContent,reason);
+  f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});
+  await f.card._inspectMigration();assert.equal(f.card._migration.stage,'refused');assert.match(f.card.shadowRoot.querySelector('.apply-result').textContent,reason);
+  f.card._finishMigration();assert.match(f.card.shadowRoot.querySelector('.msg').textContent,reason);assert.equal(writes(f).length,1);
+});
+
 for (const language of ['en', 'pl']) test(`validated refusal details use the same renderer after Finish ${language}`,async t=>{
   const f=await fixture(t,language);await f.card._prepareMigration();
   f.handlers['ha_entity_renamer/recovery/inspect']=()=>({operation_id:'review_qa',fingerprint,state:'refused',reason:'prewrite_refused'});

@@ -395,6 +395,25 @@ class NativeQueuePrepareAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['id'], ident)
         return result
 
+    async def test_apply_refusal_public_code_allowlist(self):
+        from unittest.mock import patch
+        runtime, _, _, _, _, payload = await self.selection()
+        refused = self.module('transaction').Refused
+        async with self._transport() as (ws, _):
+            response = await self._request(ws, 1, 'prepare', **payload)
+            self.assertTrue(response['success'], response)
+            binding = {key: response['result'][key] for key in ('operation_id', 'fingerprint')}
+            for ident, reason, expected in (
+                (2, 'template_forward_source_runtime_unqualified', 'apply_source_runtime_unqualified'),
+                (3, 'private arbitrary exception text', 'apply_refused'),
+            ):
+                async def fail(*args, **kwargs):
+                    raise refused(reason)
+                with patch.object(type(runtime), 'native_yaml_apply', fail):
+                    result = await self._request(ws, ident, 'apply', **binding)
+                self.assertEqual(result['error']['code'], expected)
+                self.assertNotIn(reason, str(result))
+
     async def test_registered_apply_actor_schema_and_duplicate_preserve_native_data(self):
         runtime, old, new, uuids, original, payload = await self.selection()
         async with self._transport() as (ws, user):
