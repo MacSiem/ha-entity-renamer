@@ -20,8 +20,8 @@ from .yaml_validation_worker import _normal, _fingerprint
 
 
 class _StateRuntime(_Runtime):
-    def __init__(self, hass):
-        super().__init__(hass)
+    def __init__(self, hass, *, state_program=None):
+        super().__init__(hass, state_program=state_program)
         from homeassistant.helpers.template import RenderInfo
         from .native_unload_code_proof import prove_methods
         event = self.event
@@ -706,7 +706,7 @@ async def async_observe_accepted_state_bindings(hass, chain, program, *, guard,
         _need(accepted_prefix == accepted_state_prefix(chain, program, input_state=state, **arguments),
               'template_state_accepted_head_changed')
     check()
-    runtime = _StateRuntime(hass)
+    runtime = _StateRuntime(hass, state_program=program)
     _need(runtime.native.version == receipt.version, 'template_state_native_version_changed')
     await _settled_executor(hass, runtime.sources)
     check()

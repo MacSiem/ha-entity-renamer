@@ -82,7 +82,7 @@ class NativeTemplateStateRegistryEffect:
         obj.context, obj.intent, obj.before = context, intent, before
         obj.state, obj.guard, obj.snapshot, obj.transition = state, guard, snapshot, transition
         obj.task, obj.phase = asyncio.current_task(), 'captured'
-        obj.runtime = _StateRuntime(root.hass)
+        obj.runtime = _StateRuntime(root.hass, state_program=root.program)
         obj.expected = replace(snapshot.prefix, active=target,
             registry_ids=tuple((identity, obj.target if identity == change.identity else value)
                                for identity, value in snapshot.prefix.registry_ids))
@@ -302,7 +302,7 @@ class NativeTemplateStateRegistryEffect:
             self.caller = _BindingCallerContext(self.task, self._fence)
             self.transport = NativeTemplateBindingTransport.capture(self.root.hass,
                 self.transfer_entities, source_pairs=self.transition.source_pairs,
-                caller_context=self.caller, action_pairs=self.transition.action_pairs,
+                caller_context=self.caller, action_pairs=self.transition.action_pairs, state_program=self.root.program,
                 rename_witness=self.witness,
                 own_identity=None if self.own_entity is None else (self.own_entity, self.source, self.target),
                 configured_variable_pairs=tuple(BindingVariablePair(p.container, p.name,
