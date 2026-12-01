@@ -246,7 +246,8 @@ def read_history(recorder, entity_id):
             if meta_id is None:
                 return []
             return [serialize(row) for row in session.execute(
-                select(model).where(model.metadata_id == meta_id).order_by(model.id)).scalars()]
+                select(model).where(model.metadata_id == meta_id).order_by(
+                    model.state_id if model is States else model.id)).scalars()]
         return {'state_meta': serialize(state_meta) if state_meta else None,
                 'stat_meta': serialize(stat_meta) if stat_meta else None,
                 'states': rows(States, state_meta.metadata_id if state_meta else None),
