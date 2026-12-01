@@ -721,7 +721,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         from .native_discovery_inputs import DiscoveryNativeFile, DiscoveryNativeInputs
         from .review_device_settle import _unrelated_device_change
         from .transaction import Refused
-        if (not self._foreign_device_eligible() or sequence != 0
+        if (not self._foreign_device_eligible()
                 or set(payload) != {'kind', 'schema', 'chain', 'operation_id', 'fingerprint',
                                     'source_chain', 'sequence', 'source', 'raw', 'identity'}
                 or payload['kind'] != 'foreign_device_delta' or payload['schema'] != 1
@@ -801,7 +801,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             _fail('foreign_device_scope_invalid')
         return updated
 
-    async def accept_foreign_device_before_first_intent(self, hass, *, guard):
+    async def accept_foreign_device_before_first_intent(self, hass, *, guard, context=None):
         """Record one independently observed delta; registry-only Core 11.1.
 
         The native observer pins disk and checks the live managers and original
@@ -813,7 +813,14 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 or not self._foreign_device_eligible()):
             _fail('foreign_device_scope_invalid')
         states, head, sequence, completed, pending = self._reconstruct()
-        if sequence != 0 or completed or pending is not None or head != self.root_digest:
+        if pending is not None:
+            _fail('foreign_device_scope_invalid')
+        if sequence != 0:
+            if context is None:
+                _fail('foreign_device_scope_invalid')
+            self._context(context)
+            self._phase_state(context, completed)
+        elif completed or head != self.root_digest:
             _fail('foreign_device_scope_invalid')
         observed = await async_observe_native_inputs(hass, self.original_receipt, guard=guard)
         guard()
@@ -864,6 +871,12 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         validate_source_receipt(self, payload, change)
         if type(change) in (PreparedHelper, PreparedPowercalcGroupMetadata):
             return self._advance_config(states, payload, change)
+        foreign = payload.get('foreign_device_delta')
+        if foreign is not None:
+            if (change.kind != 'entity' or payload.get('binding', {}).get('direction') != 'forward'
+                    or not self._foreign_device_eligible()):
+                _fail('foreign_device_scope_invalid')
+            states = self._foreign_device_advance(states, foreign, payload['source_chain'], payload['sequence'])
         key = 'core.' + change.kind + '_registry'
         result = deepcopy(states)
         rows, index = self._row(result[key]['document'], change.kind, change.identity)
@@ -1475,8 +1488,23 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             result_states[obs.key] = {'document': _loads(obs.raw), 'sha256': _sha(obs.raw),
                                       'identity': list(obs.identity)}
         self._observe(after, result_states)  # Strict identity shape, including bool rejection.
+        foreign = None
+        if (kind == 'entity' and binding['direction'] == 'forward'
+                and self._foreign_device_eligible() and not any((placeholder_stamp,
+                    escrow_root_reference, powercalc_source_effect, powercalc_group_effect,
+                    controlled_powercalc_handoff))
+                and result_states[KEYS[1]] != states[KEYS[1]]):
+            device = after[1]
+            foreign = {'kind': 'foreign_device_delta', 'schema': 1, 'chain': self.root_id,
+                       'operation_id': self.operation_id, 'fingerprint': self.plan.fingerprint,
+                       'source_chain': head, 'sequence': sequence, 'source': self._summary(states),
+                       'raw': base64.b64encode(device.raw).decode('ascii'),
+                       'identity': list(device.identity)}
+            foreign_states = self._foreign_device_advance(states, foreign, head, sequence)
+        else:
+            foreign_states = states
         for obs in after:
-            old = states[obs.key]
+            old = foreign_states[obs.key]
             if (obs.identity[0] != old['identity'][0] or obs.identity[2] != old['identity'][2]
                     or obs.key != key and result_states[obs.key] != old):
                 _fail('foreign_native_delta')
@@ -1505,6 +1533,8 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                    'binding': binding, 'source_chain': head, 'sequence': sequence,
                    'intent': list(intent.reference), 'mutation': asdict(mutation),
                    'audit': asdict(audit), 'result': self._summary(result_states)}
+        if foreign is not None:
+            payload['foreign_device_delta'] = foreign
         if controlled_powercalc_handoff is not None:
             from .controlled_powercalc_handoff import ControlledPowercalcHandoff
             if (type(controlled_powercalc_handoff) is not ControlledPowercalcHandoff
