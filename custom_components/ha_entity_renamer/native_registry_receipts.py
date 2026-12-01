@@ -705,15 +705,66 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 for key, state in states.items()}
 
     def _foreign_device_eligible(self):
-        """Only the standalone registry contract has qualified drift proof."""
+        """Qualify standalone registry and a narrow, sealed state-only Template."""
         reference = self.plan.native_inputs
         row = self.preparations.plans.get(reference[0]) if reference else None
         payload = row.get('payload') if type(row) is dict else None
-        return (self.version == '2026.11.1'
+        standalone = (self.version == '2026.11.1'
                 and set(self.plan.required_scopes) == {'registry'}
                 and set(self.plan.verification_adapters) == {'registry'}
                 and all(step.adapter == 'registry' for step in self.plan.steps)
                 and type(payload) is dict and payload.get('composition') is None)
+        if standalone:
+            return True
+        if (self.version != '2026.11.1'
+                or self.plan.required_scopes != ('registry', 'yaml')
+                or self.plan.covered_scopes != self.plan.required_scopes
+                or self.plan.verification_adapters != self.plan.required_scopes
+                or tuple(step.adapter for step in self.plan.steps) != ('registry', 'yaml')
+                or len(self.changes) != 2 or self.changes[0].kind != 'entity'):
+            return False
+        try:
+            from .native_template_state_composition import TemplateStateComposition
+            from jinja2 import Environment, nodes
+            _, composition = self.preparations.resolve_composition(reference)
+            if (type(composition) is not TemplateStateComposition
+                    or composition.evidence.ledger.definitions
+                    or composition.evidence.ledger.findings
+                    or composition.physical_consumers):
+                return False
+            allowed = (nodes.Template, nodes.Output, nodes.TemplateData, nodes.Const,
+                       nodes.Call, nodes.Name, nodes.Filter, nodes.Mul)
+            for source in (composition.state_config_program.original_json,
+                           composition.state_config_program.candidate_json):
+                value = json.loads(source)
+                pending = [value]
+                while pending:
+                    item = pending.pop()
+                    if type(item) is list:
+                        pending.extend(item)
+                    elif type(item) is dict:
+                        if set(item) == {'$template'}:
+                            tree = Environment().parse(item['$template'])
+                            for node in tree.find_all(nodes.Node):
+                                if type(node) not in allowed:
+                                    return False
+                                if type(node) is nodes.Name and node.name != 'states':
+                                    return False
+                                if type(node) is nodes.Call and (type(node.node) is not nodes.Name
+                                        or node.node.name != 'states' or len(node.args) != 1
+                                        or type(node.args[0]) is not nodes.Const
+                                        or type(node.args[0].value) is not str
+                                        or node.kwargs or node.dyn_args or node.dyn_kwargs):
+                                    return False
+                                if type(node) is nodes.Filter and (node.name != 'int'
+                                        or node.kwargs or node.dyn_args or node.dyn_kwargs
+                                        or any(type(arg) is not nodes.Const for arg in node.args)):
+                                    return False
+                        else:
+                            pending.extend(item.values())
+            return True
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return False
 
     def _foreign_device_advance(self, states, payload, head, sequence, *, owned=None):
         """Replay a single pre-intent, independently observed device image."""
@@ -814,6 +865,25 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             _fail('foreign_device_scope_invalid')
         if not unrelated:
             _fail('foreign_device_scope_invalid')
+        if self.plan.required_scopes == ('registry', 'yaml'):
+            # Only one native name update, with no membership, topology or
+            # other metadata changes, is qualified for this composition.
+            new_devices = {row.get('id'): row for row in after_data['devices']}
+            changed = {key for key in old_devices.keys() | new_devices.keys()
+                       if _json(old_devices.get(key)) != _json(new_devices.get(key))}
+            if len(changed) != 1 or old_devices.keys() != new_devices.keys() or tombstones:
+                _fail('foreign_device_scope_invalid')
+            device_id = next(iter(changed))
+            before, after = old_devices[device_id], new_devices[device_id]
+            if (any(_json(before.get(key)) != _json(after.get(key))
+                    for key in (before.keys() | after.keys()) - {'name', 'modified_at'})
+                    or before.get('name') == after.get('name')):
+                _fail('foreign_device_scope_invalid')
+            _, composition = self.preparations.resolve_composition(self.plan.native_inputs)
+            if any(device_id in source.decode('utf-8') for source in
+                   (composition.state_config_program.original_json,
+                    composition.state_config_program.candidate_json)):
+                _fail('foreign_device_scope_invalid')
         return updated
 
     def _device_has_foreign_rows(self, states, result_states, mutation):
