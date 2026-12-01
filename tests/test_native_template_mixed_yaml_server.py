@@ -745,6 +745,58 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_retained_review_actual_dependents_forward_and_fresh_reverse(self):
         await self._mixed_flow(retained=True)
 
+    async def test_controlled_lifecycle_orphans_and_legacy_admission(self):
+        from dataclasses import replace
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('exact Core 2026.11.1 capability')
+        runtime, mapping, _, _, _ = await self.data()
+        hass, root = self.f.hass, self.f.root
+        async def refresh():
+            self.assertTrue(runtime.operation_lock.locked())
+        review = await runtime.native_yaml_prepare(hass, mapping, actor_id='native-admin',
+            guard=lambda: None, refresh=refresh)
+        plan = runtime.reviews[review['operation_id']].plan
+        _, composition = runtime.preparations.resolve_composition(plan.native_inputs)
+        self.assertIs(type(composition), self.module('native_template_state_composition').ControlledReloadComposition)
+        transaction = self.module('transaction')
+        record = transaction.Record('legacy_controlled', plan, status='applied',
+            phases=('verified',) * len(plan.steps))
+        await runtime.journal.create(record)
+        lifecycle = self.module('native_automation_lifecycle')
+        gate = lifecycle.async_assert_no_pending_automation_lifecycle
+        await gate(hass, runtime.preparations, runtime.journal)
+        receipts = self.module('native_registry_receipts')
+        store = receipts.native_registry_receipt_store(hass, runtime.preparations)
+        await store.initialize()
+        await store.create('rr-' + '0' * 64, {'kind': 'fixture_anchor'})
+        path = root / '.storage/ha_entity_renamer.registry_receipts'
+        original = path.read_bytes()
+        for direction in ('forward', 'rollback'):
+            for stage in ('quiesce_intent', 'stage_receipt'):
+                with self.subTest(direction=direction, stage=stage):
+                    store = receipts.native_registry_receipt_store(hass, runtime.preparations)
+                    await store.initialize()
+                    await store.create(lifecycle._key(record.operation_id, plan.fingerprint,
+                        direction, stage), {'kind': 'orphan_fixture'})
+                    with self.assertRaisesRegex(transaction.Refused, 'automation_lifecycle_unconfirmed'):
+                        await gate(hass, runtime.preparations, runtime.journal)
+                    path.write_bytes(original)
+        await gate(hass, runtime.preparations, runtime.journal)
+        pending = transaction.Record('unfinished_controlled', plan, phases=('pending',) * len(plan.steps),
+                                     restore_attempted=False)
+        await runtime.journal.create(pending)
+        with self.assertRaisesRegex(transaction.Refused, 'automation_lifecycle_unconfirmed'):
+            await gate(hass, runtime.preparations, runtime.journal)
+        # Refused old records were historically ignored even if their retained
+        # composition has disappeared; preserve that scope without a fake store.
+        missing_plan = replace(plan, native_inputs=('missing_legacy', '0' * 64, '0' * 64))
+        refused = replace(pending, plan=missing_plan, status='refused', reason='prewrite_refused')
+        class OldRefusalJournal:
+            async def all(self):
+                return (refused,)
+        await gate(hass, runtime.preparations, OldRefusalJournal())
+
     async def _mixed_flow(self, *, retained=False):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_platform import async_get_platforms
