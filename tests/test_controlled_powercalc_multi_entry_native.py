@@ -153,10 +153,14 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             for light in self.sources:
                 await light.async_turn_on(brightness=255)
             await hass.async_block_till_done()
+            if getattr(self, 'use_p3_native', False):
+                self.assertEqual(Decimal(str(inventory()['fixture-meter-10'].native_value)), Decimal('10'))
             await asyncio.sleep(2)
             for light in self.sources:
                 await light.async_turn_off()
             await hass.async_block_till_done()
+            if getattr(self, 'use_p3_native', False):
+                self.assertEqual(Decimal(str(inventory()['fixture-meter-10'].native_value)), Decimal('0'))
 
         def counter_values(values):
             return {uid: (str(e._native_value_exact), None) if uid.startswith('fixture-group-')
@@ -289,7 +293,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 ordinary_id = ordinary_entity.entity_id
                 platform = ordinary_entity.platform
                 await platform.async_remove_entity(ordinary_id)
-                if browser_ui:
+                if browser_ui or getattr(self, 'use_p3_native', False):
                     self.f.entity.async_update_entity(ordinary_id, name='Synthetic original name')
                     ordinary_device = self.f.device.async_update_device(
                         ordinary_device.id, name_by_user='Synthetic original device')
@@ -664,6 +668,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                             result[table] = {row[index]: row for row in rows}
                     return result
                 original_history = await get_instance(hass).async_add_executor_job(history_rows)
+                if external:
+                    recorder_before = await history.snapshot(mapping)
                 self.assertTrue(original_history['states'])
                 async def verify_history():
                     await history.async_synchronize()
@@ -686,6 +692,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 review = await ui_wait('review')
                 op, fingerprint = review['operation_id'], review['fingerprint']
             elif public:
+                admin = await open_socket(admin_access)
                 reply = await request(admin, 'prepare', entities=selected, devices=devices)
                 self.assertTrue(reply.get('success'), reply)
                 review = reply['result']
@@ -749,6 +756,10 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 self.assertEqual(registry_rows('device'), expected_devices)
                 await verify_history()
                 if external:
+                    from custom_components.ha_entity_renamer.recorder_guard import verify as verify_metadata
+                    recorder_forward = await history.snapshot(mapping)
+                    self.assertTrue(verify_metadata(mapping, recorder_before, recorder_forward))
+                    evidence['recorder_forward_metadata_verified'] = True
                     for index, name in enumerate(('p4_meter_a', 'p4_meter_b')):
                         meter = utility_meters()[name]
                         self.assertEqual((meter.entity_id, meter.native_value, meter._next_reset), meter_before[name])
@@ -781,27 +792,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             await baseline()
             if external:
                 meter_before, cost_before = capture_costs(mapping)
-            # Synthetic diagnostics for every helper position during recovery.
-            from custom_components.ha_entity_renamer.helper_transaction import HelperTransactionAdapter
-            from custom_components.ha_entity_renamer.helper_native import read_entry
-            original_helper_inspect = HelperTransactionAdapter.inspect
-            async def diagnostic_helper_inspect(adapter, step, **kwargs):
-                position = await original_helper_inspect(adapter, step, **kwargs)
-                change = adapter._change(step)
-                current = read_entry(hass, change.before['identity']['entry_id'])
-                evidence.setdefault('helper_recovery_diagnostics', []).append({
-                    'position': str(position), 'before': change.before,
-                    'after': change.after, 'current': current})
-                save()
-                return position
-            self.addCleanup(setattr, HelperTransactionAdapter, 'inspect', original_helper_inspect)
-            HelperTransactionAdapter.inspect = diagnostic_helper_inspect
-            if external:
-                evidence['utility_before_inspect'] = {name: [str(x) for x in row]
-                    for name, row in meter_before.items()}
-                save()
             if public:
-                if browser_ui:
+                if external:
                     # This independent read-only oracle may have been idle for
                     # the entire UI apply. Re-authenticate the SAME principal;
                     # never retry an apply or restore after an uncertain result.
@@ -813,7 +805,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 inspected = await runtime.recovery_inspect(hass, op, fingerprint, guard=guard, refresh=refresh)
             evidence['inspect'] = inspected
             save()
-            if browser_ui:
+            if external:
                 self.assertEqual(inspected['state'], 'applied', inspected)
                 self.assertFalse(inspected['eligible'], inspected)
             else:
@@ -821,6 +813,23 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
             if browser_ui:
                 ui_continue('restore')
                 result = await ui_wait('restored')
+            elif public and external:
+                reverse_entities = [{'entity_id': new, 'new_entity_id': old}
+                                    for old, new in mapping.items()]
+                reverse_entities.append({'entity_id': ordinary_id, 'name': ordinary_name_before})
+                reverse_devices = [{'device_id': ordinary_device.id, 'name_by_user': device_name_before}]
+                reply = await request(admin, 'prepare', entities=reverse_entities, devices=reverse_devices)
+                self.assertTrue(reply.get('success'), reply)
+                inverse = reply['result']
+                self.assertNotEqual(inverse['operation_id'], op)
+                self.assertEqual(len(inverse['changes']), len(reverse_entities) + 1)
+                self.assertTrue(set(review['dependencies']['domains']) <= set(inverse['dependencies']['domains']))
+                evidence['inverse_review'] = inverse
+                save()
+                reply = await request(admin, 'apply', operation_id=inverse['operation_id'],
+                                      fingerprint=inverse['fingerprint'])
+                self.assertTrue(reply.get('success'), reply)
+                result = dict(reply['result'], kind='fresh_inverse')
             elif public:
                 reply = await request(admin, 'recovery/restore', operation_id=op, fingerprint=fingerprint)
                 self.assertTrue(reply.get('success'), reply)
@@ -829,7 +838,7 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 result = await runtime.recovery_restore(hass, op, fingerprint, guard=guard, refresh=refresh)
             evidence['restore'] = result
             save()
-            if browser_ui:
+            if external:
                 self.assertEqual((result['state'], result['kind']), ('applied', 'fresh_inverse'))
             else:
                 self.assertEqual(result['state'], 'rolled_back')
@@ -850,6 +859,10 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 self.assertEqual(registry_rows('device'), original_devices)
                 await verify_history()
                 if external:
+                    from custom_components.ha_entity_renamer.recorder_guard import verify_rollback
+                    recorder_inverse = await history.snapshot(mapping)
+                    self.assertTrue(verify_rollback(mapping, recorder_before, recorder_inverse))
+                    evidence['recorder_inverse_metadata_verified'] = True
                     for index, name in enumerate(('p4_meter_a', 'p4_meter_b')):
                         meter = utility_meters()[name]
                         self.assertEqual((meter.entity_id, meter.native_value, meter._next_reset), meter_before[name])
