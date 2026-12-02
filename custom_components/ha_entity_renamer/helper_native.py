@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from enum import StrEnum
 
 from .helper_plan import HelperPlan, plan_helper, rebase_after_listeners, snapshot_equal
 from .transaction import Refused
@@ -98,11 +99,17 @@ def _mutate_entry(manager, entry, *, data, options):
     return NativeConfigMutation(entry_id, before_json, after_json, changed)
 
 
-def _plain(value):
+def _plain(value, *, string_enums=False):
     if isinstance(value, Mapping):
-        return {k: _plain(v) for k, v in value.items()}
+        return {
+            (key.value if string_enums and isinstance(key, StrEnum) else key):
+            _plain(child, string_enums=string_enums)
+            for key, child in value.items()
+        }
     if isinstance(value, (tuple, list)):
-        return [_plain(v) for v in value]
+        return [_plain(child, string_enums=string_enums) for child in value]
+    if string_enums and isinstance(value, StrEnum):
+        return value.value
     return deepcopy(value)
 
 
@@ -121,10 +128,14 @@ def read_entry(hass, entry_id: str) -> dict:
     identity.update(disabled_by=getattr(disabled, 'value', disabled),
                     pref_disable_new_entities=entry.pref_disable_new_entities,
                     pref_disable_polling=entry.pref_disable_polling)
+    # The Powercalc UI flow stores strategy keys and sensor types as StrEnum.
+    # Match their persisted string representation without mutating the entry.
+    powercalc = entry.domain == 'powercalc'
     return {
         'domain': entry.domain,
         'identity': identity,
-        'data': _plain(entry.data), 'options': _plain(entry.options),
+        'data': _plain(entry.data, string_enums=powercalc),
+        'options': _plain(entry.options, string_enums=powercalc),
         'subentries': {key: {
             'identity': {name: getattr(sub, name) for name in
                          ('subentry_id', 'subentry_type', 'unique_id', 'title')},

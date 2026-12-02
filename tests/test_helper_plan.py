@@ -1,11 +1,12 @@
 """Pure synthetic fixtures. Owner runs via approved unit-test runner."""
 import asyncio
 from copy import deepcopy
+from enum import StrEnum
 from types import SimpleNamespace
 import unittest
 
 from custom_components.ha_entity_renamer.helper_plan import plan_helper, rebase_after_listeners
-from custom_components.ha_entity_renamer.helper_native import apply_entry, read_entry, UnsupportedEntryReferences, partition_entry_coverage
+from custom_components.ha_entity_renamer.helper_native import apply_entry, inventory, read_entry, UnsupportedEntryReferences, partition_entry_coverage
 
 MAP = {'sensor.before': 'sensor.after'}
 
@@ -122,6 +123,7 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
             self.calls.append('reload')
             return True
         manager = SimpleNamespace(async_get_entry=lambda _: entry,
+                                  async_entries=lambda: (entry,),
                                   async_update_entry=update, async_reload=reload)
         hass = SimpleNamespace(config_entries=manager)
         async def settle(): self.calls.append('settle')
@@ -130,6 +132,34 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         async def validate(after): pass
         return hass, entry, dict(validate_snapshot=validate, guard=lambda: None, settle=settle,
                                 record_intent=intent, verify_runtime=runtime)
+
+    def test_inventory_accepts_powercalc_ui_strenum_keys_and_values(self):
+        class CalculationStrategy(StrEnum):
+            FIXED = 'fixed'
+
+        class SensorType(StrEnum):
+            VIRTUAL_POWER = 'virtual_power'
+
+        before = snapshot('powercalc', {
+            'entity_id': 'sensor.before',
+            'mode': 'fixed',
+            'sensor_type': SensorType.VIRTUAL_POWER,
+            CalculationStrategy.FIXED: {'power': 10},
+        })
+        hass, entry, _ = self.setup_bridge(before)
+        plan, = inventory(hass, MAP)
+        data = plan.before['data']
+        self.assertIs(type(data['sensor_type']), str)
+        self.assertTrue(all(type(key) is str for key in data))
+        self.assertEqual(data['fixed'], {'power': 10})
+        self.assertEqual(plan.after['data']['entity_id'], 'sensor.after')
+        self.assertEqual(plan.listener_paths, (('data', 'entity_id'),))
+        self.assertTrue(any(key is CalculationStrategy.FIXED for key in entry.data))
+        self.assertIs(entry.data['sensor_type'], SensorType.VIRTUAL_POWER)
+        blocked, limitations = partition_entry_coverage((plan,), MAP)
+        self.assertEqual(blocked[0]['domain'], 'powercalc')
+        self.assertEqual(blocked[0]['references'], ['sensor.before'])
+        self.assertFalse(limitations)
 
     async def test_reload_and_readback(self):
         before = snapshot('group', options={'entities': ['sensor.before']})
