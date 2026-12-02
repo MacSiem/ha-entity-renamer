@@ -259,7 +259,8 @@ async def ws_prepare(hass, connection, message):
             return
         from .helper_native import UnsupportedEntryReferences
         if type(error) is UnsupportedEntryReferences:
-            if error.sources and all(row['domain'] == 'powercalc' for row in error.sources):
+            if ('powercalc' in hass.config.components and error.sources
+                    and all(row['domain'] == 'powercalc' for row in error.sources)):
                 connection.send_error(message['id'], *_POWERCALC_REFUSAL)
                 return
             import json
