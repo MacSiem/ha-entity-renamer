@@ -123,6 +123,12 @@ For an admitted plan the candidate checks the affected Recorder history and stat
 identity and values. Historical coverage is limited to the tested scopes; verify
 the result for your own data. This is not a
 claim that every possible setup or interrupted operation can be restored.
+On Core 2026.12.0b3 with Powercalc 1.27.1, a fixed-power sensor configured
+through the UI followed a different source after that source reused the old
+entity ID, even after a Powercalc reload. Its earlier readings remained visible.
+Renamer stops an affected plan before applying it. Keep the current IDs and
+check the source of each affected sensor in Settings → Devices & services → Powercalc.
+
 For Powercalc 1.26.1, Home Assistant 2025.6 is unsupported; Powercalc itself
 requires 2026.4 or newer. Other candidate components have their own supported
 version checks. With native precision 2, ordinary Powercalc reload may round

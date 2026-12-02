@@ -1160,12 +1160,12 @@ for (const language of ['en', 'pl']) test(`Powercalc refusal gives a manual step
   assert.match(dialog.textContent, language === 'pl' ? /Powercalc jest załadowany.*Niczego nie zastosowano/s : /Powercalc is loaded.*Nothing was applied/s);
   const settingsPath = language === 'pl' ? /Ustawienia → Urządzenia i usługi → Powercalc/ : /Settings → Devices & services → Powercalc/;
   assert.match(dialog.textContent, settingsPath);
-  assert.match(dialog.textContent, language === 'pl' ? /Ręcznie sprawdź konfigurację Powercalc/ : /Manually check the Powercalc configuration/);
+  assert.match(dialog.textContent, language === 'pl' ? /Zachowaj obecne identyfikatory encji.*mierzyć inną encję/s : /Keep the current entity IDs.*different source/s);
   assert.equal(f.card.shadowRoot.getElementById('applyMigration'), null);
   assert.equal(writes(f).length, 0);
   f.card._finishMigration();
   const summary = f.card.shadowRoot.querySelector('.msg').textContent;
   assert.match(summary, language === 'pl' ? /Powercalc jest załadowany/ : /Powercalc is loaded/);
   assert.match(summary, settingsPath);
-  assert.match(summary, language === 'pl' ? /Ręcznie sprawdź konfigurację Powercalc/ : /Manually check the Powercalc configuration/);
+  assert.match(summary, language === 'pl' ? /Zachowaj obecne identyfikatory encji.*mierzyć inną encję/s : /Keep the current entity IDs.*different source/s);
 });
