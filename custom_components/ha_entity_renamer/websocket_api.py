@@ -9,6 +9,8 @@ from .const import DATA_RUNTIME, DOMAIN, VERSION
 
 
 _LOGGER = logging.getLogger(__name__)
+_POWERCALC_REFUSAL = ('unsupported_powercalc_scope',
+                     'Powercalc is loaded and its dependencies cannot be verified for this plan')
 
 def _log_prepare_failure(error):
     # Reuse the checked metadata-only diagnostic: no exception text, locals,
@@ -257,6 +259,9 @@ async def ws_prepare(hass, connection, message):
             return
         from .helper_native import UnsupportedEntryReferences
         if type(error) is UnsupportedEntryReferences:
+            if error.sources and all(row['domain'] == 'powercalc' for row in error.sources):
+                connection.send_error(message['id'], *_POWERCALC_REFUSAL)
+                return
             import json
             # Admin-only, metadata and selected entity IDs only; never entry data/options.
             connection.send_error(message['id'], 'unsupported_config_entry',
@@ -275,12 +280,9 @@ async def ws_prepare(hass, connection, message):
         code, text = {
             'powercalc_public_graph_unsupported':
                 ('unsupported_powercalc_graph', 'This Powercalc graph cannot yet be safely migrated'),
-            'template_yaml_server_powercalc_scope_unsupported':
-                ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
-            'template_forward_powercalc_scope_unsupported':
-                ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
-            'template_state_server_powercalc_source_unqualified':
-                ('unsupported_powercalc_scope', 'Powercalc is loaded and its dependencies cannot be verified for this plan'),
+            'template_yaml_server_powercalc_scope_unsupported': _POWERCALC_REFUSAL,
+            'template_forward_powercalc_scope_unsupported': _POWERCALC_REFUSAL,
+            'template_state_server_powercalc_source_unqualified': _POWERCALC_REFUSAL,
             'template_state_server_template_requires_reference_parser':
                 ('unsupported_template_reference', 'A Template reference could not be safely interpreted'),
             'template_state_server_affected_unsupported_family':
@@ -294,8 +296,7 @@ async def ws_prepare(hass, connection, message):
         if type(error) is ValueError and error.args in (
                 ('powercalc_core_inventory_layout_unsupported',),
                 ('powercalc_binding_vendor_core_pair_unverified',)):
-            connection.send_error(message['id'], 'unsupported_powercalc_scope',
-                                  'Powercalc is loaded and its dependencies cannot be verified for this plan')
+            connection.send_error(message['id'], *_POWERCALC_REFUSAL)
             return
         unavailable = type(error) is ValueError and error.args == ('recovery_runtime_unavailable',)
         connection.send_error(message['id'], 'unavailable' if unavailable else 'prepare_unavailable',
