@@ -163,6 +163,39 @@ test('unsupported prepare refuses honestly and cannot silently use registry-only
   f.card._cancelRenameConfirmation();assert.equal(f.card._migration,null);
 });
 
+for (const language of ['en', 'pl']) test(`unavailable public prepare explains logs and reopening review ${language}`, async t => {
+  const f = await fixture(t, language);
+  f.handlers['ha_entity_renamer/prepare'] = () => Promise.reject({code:'prepare_unavailable', message:'private server detail'});
+  await f.card._prepareMigration();
+  const dialog = f.card.shadowRoot.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, language === 'pl' ? /Przyczyna nie jest znana.*W tym przeglądzie niczego nie zmieniono/s : /reason is not known.*Nothing was changed in this review/s);
+  assert.match(dialog.textContent, language === 'pl' ? /Ustawienia → System → Logi/ : /Settings → System → Logs/);
+  assert.match(dialog.textContent, /custom_components\.ha_entity_renamer/);
+  assert.match(dialog.textContent, language === 'pl' ? /Anuluj.*Wykonaj zmiany.*Przygotuj przegląd/s : /Cancel.*Apply Changes.*Prepare review/s);
+  assert.doesNotMatch(dialog.textContent, /private server detail/);
+  assert.equal(f.card.shadowRoot.getElementById('applyMigration'), null);
+  assert.equal(writes(f).length, 0);
+  f.card.shadowRoot.getElementById('cancelRenameDialog').click();
+  f.card.shadowRoot.getElementById('executeRenames').click();
+  delete f.handlers['ha_entity_renamer/prepare'];
+  f.card.shadowRoot.getElementById('prepareMigration').click();
+  await tick();
+  assert.equal(f.card._migration.stage, 'review');
+  assert.equal(f.requests.filter(row => row.type === 'ha_entity_renamer/prepare').length, 2);
+  assert.equal(writes(f).length, 0);
+});
+
+for (const language of ['en', 'pl']) test(`automation refusal explains its manual check ${language}`, async t => {
+  const f = await fixture(t, language);
+  f.handlers['ha_entity_renamer/prepare'] = () => Promise.reject({code:'unsupported_automation_scope'});
+  await f.card._prepareMigration();
+  const dialog = f.card.shadowRoot.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, language === 'pl' ? /Nie można bezpiecznie sprawdzić stanu lub konfiguracji automatyzacji.*Niczego nie zastosowano/s : /Automation state or configuration could not be safely verified.*Nothing was applied/s);
+  assert.match(dialog.textContent, language === 'pl' ? /Ręcznie sprawdź konfigurację automatyzacji i jej odwołania do encji/ : /Manually check the automation configuration and its entity references/);
+  assert.equal(f.card.shadowRoot.getElementById('applyMigration'), null);
+  assert.equal(writes(f).length, 0);
+});
+
 test('malformed server review cannot offer apply',async t=>{
   const f=await fixture(t);f.review.changes[0].fields=null;
   await f.card._prepareMigration();assert.equal(f.card._migration.stage,'refused');assert.equal(f.card.shadowRoot.getElementById('applyMigration'),null);
