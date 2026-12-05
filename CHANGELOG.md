@@ -2,6 +2,10 @@
 
 ## 5.0.0 — unreleased candidate
 
+- When your Home Assistant version is not qualified for changing an automation
+  that uses the renamed entity, review now says so (automation state or
+  configuration could not be safely verified) instead of a generic
+  "review could not be verified" error. Nothing is written in either case.
 - Prepare an administrator-reviewed, server-owned plan for recognized registry
   and dependency changes. The full card and backend are packaged as one integration; the public
   4.6.1 Dashboard plugin remains the released baseline. The compatibility card

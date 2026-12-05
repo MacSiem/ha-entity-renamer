@@ -31,6 +31,19 @@ async def _cooperative_scope(scope):
     scope()
 
 
+def _dependent_automation_runtime_unavailable(receipt, controlled_reload):
+    """A controlled reload without a native automation runtime seal is unsupported here.
+
+    The validation worker records None when this Core is not qualified for the
+    native automation projection. Refuse with the typed scope reason before the
+    integrity check; equal seals remain an integrity error there.
+    """
+    return controlled_reload is True and any(
+        type(row) is tuple and len(row) == 3 and row[0] == 'automation'
+        and (row[1] is None or row[2] is None)
+        for row in receipt.runtime_expected)
+
+
 def _need(value, reason):
     if not value:
         raise Refused('template_state_server_' + reason)
@@ -564,6 +577,8 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                 if scoped.changed_domains not in ((), ('template',)):
                     _assert_mixed_state_scope(scoped, allow_dependent_only=True)
             elif not external_domains:
+                if _dependent_automation_runtime_unavailable(self.receipt, controlled_reload):
+                    raise Refused('controlled_automation_scope_unsupported')
                 _assert_mixed_state_scope(self.receipt, allow_dependent_only=dependent_only or controlled_reload,
                                           allow_template_entry=entry_change is not None)
             self.consumers = await MixedYAMLConsumers.capture(self.hass, self.mapping, guard=self._scope,
