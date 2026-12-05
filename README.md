@@ -1,6 +1,6 @@
 # Entity Renamer
 
-![Preview](banner.png)
+![Entity Renamer — preview and apply device and entity renames in bulk](banner.png)
 
 Bulk-rename Home Assistant devices and entities — `entity_id`, friendly names,
 or a whole device's entities at once by prefix — with an impact preview for
