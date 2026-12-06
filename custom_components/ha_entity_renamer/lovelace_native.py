@@ -92,7 +92,7 @@ class NativeLovelace:
     def __init__(self, hass, *, reader=durable_snapshot):
         from homeassistant.components.lovelace.const import LOVELACE_DATA
         from homeassistant.components.lovelace.dashboard import LovelaceStorage
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
             raise PersistenceError('unsupported_lovelace_runtime')
         self.hass = hass

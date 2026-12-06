@@ -606,7 +606,7 @@ async def _async_validate_proposed(hass, plan, scratch_parent, *, timeout=120, w
                                              with_sources, native_helpers, registry_only_template, dashboard_yaml,
                                              dashboard_storage, mixed_powercalc)
             if native_helpers and template_state_program and not mixed_powercalc:
-                from homeassistant.const import __version__
+                from .core_profile import __version__
                 from .controlled_template_entry_candidate import candidate
                 from .prepared import decode_change
                 path = after / '.storage/core.config_entries'

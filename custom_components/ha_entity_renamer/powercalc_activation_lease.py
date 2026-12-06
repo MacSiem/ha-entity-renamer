@@ -34,7 +34,7 @@ class PowercalcActivationLease:
     async def acquire(cls, hass, chain, evidence, original, *, guard, reverse_admission=None):
         from homeassistant.config_entries import ConfigEntries, ConfigEntry
         from homeassistant.core import HomeAssistant
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         _need(cls is PowercalcActivationLease and type(hass) is HomeAssistant
               and type(hass.config_entries) is ConfigEntries
               and type(chain) is RegistryReceiptChain and chain.writable
@@ -102,7 +102,7 @@ class PowercalcActivationLease:
             raise
 
     def _binding(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         owner = self._cleanup_owner
         if owner is None or owner.witness._registry_emission() is None:
             _guard(self.guard)

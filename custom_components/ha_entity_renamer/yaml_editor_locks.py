@@ -14,7 +14,7 @@ class EditorLockConflict(ValueError):
 
 class NativeYAMLEditorLocks:
     def __init__(self, hass):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.components.config.view import BaseEditConfigView
         from homeassistant.components.http.view import request_handler_factory
         # 2026.12.0b3 retains BaseEditConfigView's path/name/mutation_lock

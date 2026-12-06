@@ -22,6 +22,7 @@ def _log_prepare_failure(error):
 @callback
 def async_register(hass):
     websocket_api.async_register_command(hass, ws_status)
+    websocket_api.async_register_command(hass, ws_core)
     websocket_api.async_register_command(hass, ws_discover)
     websocket_api.async_register_command(hass, ws_preview)
     websocket_api.async_register_command(hass, ws_prepare)
@@ -372,6 +373,15 @@ async def _read_recovery(hass, connection, message, *, action):
                               'Migration recovery could not be verified')
     else:
         connection.send_result(message['id'], result)
+
+
+@websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/core'})
+@websocket_api.require_admin
+@callback
+def ws_core(hass, connection, message):
+    """Core version and whether this Entity Renamer release was tested on it."""
+    from .core_profile import status
+    connection.send_result(message['id'], status())
 
 
 @websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/status'})

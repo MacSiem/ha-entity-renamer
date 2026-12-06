@@ -178,7 +178,7 @@ class NativeIntegrationSetupAudit:
         from homeassistant.components.integration.sensor import (
             IntegrationSensor, IntegrationSensorExtraStoredData)
         from homeassistant.helpers.restore_state import DATA_RESTORE_STATE
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         self.core = __version__
         _need(self.core == self.payload.core_version and self.core in _INTEGRATION,
               'core')

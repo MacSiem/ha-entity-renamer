@@ -58,7 +58,7 @@ def stage_powercalc_bundle(bundle, before, after):
     """
     from .yaml_plan import _Reader, Limits
     import os
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     _need(__version__ in _PAIRS, 'vendor_core_pair_unverified')
     version, _ = _PAIRS[__version__]
     pins = _pins(version)
@@ -87,7 +87,7 @@ def stage_powercalc_bundle(bundle, before, after):
 class PowercalcVendor:
     """Process-local exact class/method bindings + full official source file pin."""
     def __init__(self, hass, *, with_profiles=False):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant import loader
         _need(__version__ in _PAIRS, 'vendor_core_pair_unverified')
         self.vendor_version, self.vendor_tree = _PAIRS[__version__]

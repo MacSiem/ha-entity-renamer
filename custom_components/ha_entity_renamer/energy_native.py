@@ -81,7 +81,7 @@ def generated_cost_moves(before, after):
 class NativeEnergy:
     def __init__(self, hass, manager, *, allow_generated_costs=False):
         from homeassistant.components.energy.data import EnergyManager
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3') or type(manager) is not EnergyManager:
             raise PersistenceError('unsupported_energy_runtime')
         self.hass, self.manager = hass, manager
@@ -279,7 +279,7 @@ class NativeEnergy:
                             or self._cost_value(entity) != row['native_before']
                             or self.manager.data != current.value):
                         raise PersistenceError('energy_generated_cost_preimage_changed')
-                    from homeassistant.const import __version__
+                    from .core_profile import __version__
                     if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
                         from .energy_cost_continuity import capture
                         continuity[row['after_source']] = (row, capture(self.hass, entity, row))

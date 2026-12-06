@@ -99,7 +99,7 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
         if target != identity:
             allowed_restore = (inverse_aliases or {}).get('restore_owned', {})
             allowed_pss = (inverse_aliases or {}).get('pss_owned', {})
-            from homeassistant.const import __version__
+            from .core_profile import __version__
             if __version__ in ('2026.11.0', '2026.11.1'):
                 from .native_restore_uuid import owned_slot
                 owned_slot(restore, identity, target, row.registry_id, required=False)
@@ -185,7 +185,7 @@ def snapshot_removed(hass, population, *, allowed_targets=()):
     _need(type(hass) is HomeAssistant and type(population) is PowercalcPopulation, 'inputs')
     data = hass.data.get(DATA_RESTORE_STATE)
     _need(type(data) is RestoreStateData and data.hass is hass, 'restore_store_unavailable')
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     result = []
     for counter in population.counters:
         entity, old, new = counter.entity, counter.entity_id, counter.target_id

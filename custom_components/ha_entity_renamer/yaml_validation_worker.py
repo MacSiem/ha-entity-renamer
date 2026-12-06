@@ -14,6 +14,20 @@ import os
 import sys
 
 
+def _core_version():
+    """Core profile (core_profile.py); the worker also runs as a plain script."""
+    if __package__:
+        from importlib import import_module
+        return import_module(__package__ + '.core_profile').__version__
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        '_ha_entity_renamer_core_profile', Path(__file__).with_name('core_profile.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.__version__
+
+
 # Only explicit source-owned machine literals may leave the isolated process.
 # Never emit exception str/repr, native checker errors, locals or chained errors.
 _DIAGNOSTIC_REASONS = frozenset({
@@ -440,7 +454,7 @@ def _template_entity_keys(block, platform, root=None, *, full_state=False):
     its unique association with checked data. List order/name alone never do.
     """
     from pathlib import Path
-    from homeassistant.const import __version__
+    __version__ = _core_version()
     from homeassistant.components.template import sensor, binary_sensor, switch
     from homeassistant.util.yaml.objects import NodeDictClass
     if __package__:
@@ -510,7 +524,7 @@ def _template_source_projection(checked, root=None, *, full_state=False):
     all other native conversion/defaults/variables remain full source rows.
     """
     from homeassistant.components.template.const import PLATFORMS
-    from homeassistant.const import __version__
+    __version__ = _core_version()
     if __version__ == '2026.12.0b3' and 'template' in checked:
         from homeassistant.components.template.const import TemplateConfigSections
         sections = checked['template']
@@ -783,7 +797,7 @@ def _template_reference_proof(before_root, proposed_root, mapping, *, stable_scr
 
 async def _expected_template_sources(hass, config, *, state_profile=None, with_state_program=False, program_source_paths=()):
     """Same ORIGINAL checker instance/config; no factory, setup or rendering."""
-    from homeassistant.const import __version__
+    __version__ = _core_version()
     from homeassistant.config import async_process_component_and_handle_errors
     from homeassistant.loader import async_get_integration
     try:
@@ -887,7 +901,7 @@ async def _expected_runtime(root, domains, *, source_rows=None, template_sources
     loader.async_setup(hass)
     result = {}
     try:
-        from homeassistant.const import __version__
+        __version__ = _core_version()
         if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
             # Match check_config's platform registries on this fresh hass;
             # neither helper activates an automation or evaluates a condition.
@@ -1037,7 +1051,7 @@ async def _expected_powercalc_sources(root, *, profiles=False, bindings=False):
     """Projection in the SAME isolated ORIGINAL checker; no vendor setup."""
     from homeassistant import loader
     from homeassistant.core import HomeAssistant
-    from homeassistant.const import __version__
+    __version__ = _core_version()
     from homeassistant.config import async_hass_config_yaml, async_process_component_and_handle_errors
     from homeassistant.loader import async_get_integration
     hass = HomeAssistant(root)
@@ -1204,7 +1218,7 @@ async def check(before_root, proposed_root, *, with_sources=False, powercalc_pro
                 template_reference_mapping=None, template_state_program=False,
                 dependent_reference_mapping=None, registry_only_template=False,
                 stable_script_services=(), owned_script_services=(), mixed_powercalc=False):
-    from homeassistant.const import __version__
+    __version__ = _core_version()
     from homeassistant.scripts.check_config import async_check_config
     if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
         return {'status': 'unsupported_runtime'}

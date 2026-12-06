@@ -33,7 +33,7 @@ class NativeOwnScriptServiceAudit:
     async def capture(cls, hass, inventory, *, guard):
         import homeassistant
         from homeassistant.components import script
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import EventBus, HomeAssistant, ServiceRegistry
         from homeassistant.helpers import entity as entity_module, service as service_helper
         from homeassistant.helpers.entity import Entity

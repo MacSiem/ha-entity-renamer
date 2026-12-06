@@ -417,7 +417,7 @@ async def _prepare_reload_scope(hass,receipt,evidence,original,*,guard,
                                 _retain_producers=False, _operand_clock=False,
                                 _reverse_admission=None):
     """Capture the same exact native witness before any lifecycle effect."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.core import Context, EventBus, HomeAssistant, ServiceCall
     from homeassistant.helpers.entity import Entity
     from homeassistant.helpers.entity_platform import EntityPlatform

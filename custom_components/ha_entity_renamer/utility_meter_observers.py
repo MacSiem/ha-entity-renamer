@@ -270,7 +270,7 @@ class NativeUtilityMeterObservers:
 
     @classmethod
     async def capture(cls, hass, snapshots, mapping_proof, *, settle_timeout=15, activation_lease=None):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers import entity_registry as er
         require(__version__ in PINS, 'utility_ha_version_unsupported')
         snapshots = tuple(deepcopy(s) for s in snapshots)

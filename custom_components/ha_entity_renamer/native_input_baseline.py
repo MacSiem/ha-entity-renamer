@@ -451,7 +451,7 @@ class _Managers:
     def __init__(self, hass, receipt, *, identity_only=False):
         from homeassistant.helpers import entity_registry as er, device_registry as dr
         from homeassistant.config_entries import ConfigEntries, ConfigEntryStore
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import CoreState
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
         if __version__ not in _SCHEMAS or receipt.version != __version__:
@@ -503,7 +503,7 @@ class _Managers:
         return self._canonical_documents(self._native_images())
 
     def _native_images(self, *, identity_only=False):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if self._b2_proof is not None:
             from .native_unload_code_proof import unchanged
             root, pins, refs, methods, codes = self._b2_proof

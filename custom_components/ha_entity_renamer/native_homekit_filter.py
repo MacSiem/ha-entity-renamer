@@ -60,7 +60,7 @@ def _bridge_identity(entry):
 
 def capture(hass, mapping):
     """Capture every bridge; no configuration or persistent secret is emitted."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     _need(__version__ == '2026.11.1', 'unsupported_core')
     _need(hass.services.has_service('homekit', 'reload'), 'reload_unavailable')
     entries = tuple(sorted(hass.config_entries.async_entries('homekit'), key=lambda e: e.entry_id))

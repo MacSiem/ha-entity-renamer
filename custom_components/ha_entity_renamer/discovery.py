@@ -185,7 +185,7 @@ def _native_families(observed):
 def _runtime_row_diagnostics(hass, domain, *, owned_automation=None):
     """Independent, twice-sampled native row proofs; never mutation authority."""
     from collections import Counter
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.helpers.entity_component import DATA_INSTANCES
     from .yaml_runtime_observer import NativeYAMLRuntimeReadback, _pending_native_work
     from .yaml_validation_worker import _fingerprint, _automation_key
@@ -284,7 +284,7 @@ def _log_projection_failure(domain, error):
 
 def _runtime_family(hass, domain, *, owned_automation=None, include_row_diagnostics=True):
     """Reuse exact native consumer projections without executing user actions."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.helpers.entity_component import DATA_INSTANCES
     from .yaml_runtime_observer import NativeYAMLRuntimeReadback, _pending_native_work
     from .yaml_validation_worker import _normal, _fingerprint, _automation_key
@@ -375,7 +375,7 @@ def _scan_yaml(root, mapping, yaml_roots, owned_script_services):
 async def async_discover(hass, proposal, guard, *, _expected_yaml=None, _owned_script_services=(),
                          _settle_native=False, _on_native_settle=None, _consumer_guard=None):
     """Capture native sources and dependent families without any mutation API."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from .native_discovery_inputs import async_observe_discovery_inputs
     from .helper_native import inventory
     from .native_input_baseline import _drained

@@ -80,7 +80,7 @@ _BINARY_PINS['2026.11.0'] = {'components/template/binary_sensor.py': 'd999778cef
 
 
 def native_coordinators(hass):
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3'):
         from homeassistant.components.template.helpers import DATA_COORDINATORS
     else:
@@ -228,7 +228,7 @@ def _b3_plain_program(program):
 
 class _Native:
     def __init__(self, hass, *, state_program=None):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers import event, entity_platform as ep
         from homeassistant.components.template import template_entity as te, sensor, binary_sensor

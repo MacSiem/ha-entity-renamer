@@ -123,7 +123,7 @@ class PowercalcPublicServer:
             raise
 
     async def _prepare(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from .native_discovery_consumers import _energy_manager
         from .energy_native import NativeEnergy
         from .powercalc_runtime_observer import capture_powercalc_runtime

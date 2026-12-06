@@ -33,7 +33,7 @@ def _projection(hass):
 class UtilityYAMLBinding:
     @classmethod
     def capture(cls, hass, mapping, runtime_expected):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from .yaml_validation_worker import _fingerprint
         _need(__version__ == '2026.11.1' and type(mapping) is dict and bool(mapping), 'scope')
         seals = [row for row in runtime_expected if row[0] == 'utility_meter']

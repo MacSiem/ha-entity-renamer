@@ -370,7 +370,7 @@ class NativeRenameEmissions:
         _need(change.kind == 'entity' and change.mapping and type(target) is dict
               and target in (change.before, change.after), 'rename_required')
         before, after = change.before, change.after
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from .native_registry_transition import _native_script_unique_move
         script_unique_move = _native_script_unique_move(before, after)
         named_entity = (bool(change.runtime_before_json) and before.get('name') != after.get('name')

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 
 def owned_slot(data, source, target, registry_id, *, required):
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.core import State
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers.restore_state import DATA_RESTORE_STATE, RestoreStateData, StoredState

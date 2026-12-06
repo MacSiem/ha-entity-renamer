@@ -21,7 +21,7 @@ def _need(value):
 class NativeEmptySceneFence:
     def __init__(self, hass):
         from homeassistant.core import HomeAssistant, callback
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS)
         self.hass, self.thread = hass, threading.get_ident()
         self.changed, self.closed = False, False
@@ -79,7 +79,7 @@ class NativeEmptySceneFence:
     def _check_b2_proof(self):
         if self._b2_proof is None:
             return
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from .native_unload_code_proof import unchanged
         root, pins, refs, methods, codes = self._b2_proof
         try:

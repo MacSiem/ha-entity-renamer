@@ -54,7 +54,7 @@ def _installed():
 class NativeHomeKitHelperObservers:
     @classmethod
     async def capture(cls, hass, snapshots, mapping_proof, *, activation_lease=None):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.components.homekit import FILTER_SCHEMA
         from homeassistant.components.homekit.const import CONFIG_OPTIONS
         from homeassistant.helpers import entity_registry as er

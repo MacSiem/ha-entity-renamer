@@ -45,7 +45,7 @@ class PlannedPowercalcDocuments:
 
 def stage_candidate_documents(planned, before_root, proposed_root):
     """Only private, already-created checker trees are written."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     _need(type(planned) is PlannedPowercalcDocuments, 'candidate_documents_required')
     planned.checked(__version__)
     for key, before, after in planned.documents:

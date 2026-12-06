@@ -96,7 +96,7 @@ def capture_powercalc_runtime(hass, *, guard):
     No values from a second sample are adopted into the first capture.
     Exact native layouts only; unfamiliar runtime values stay explicit rows.
     """
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant import loader
     from homeassistant.config_entries import ConfigEntries
     from homeassistant.helpers import entity_registry as er, entity_platform as ep

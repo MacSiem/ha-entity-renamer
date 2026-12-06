@@ -103,7 +103,7 @@ class NativeTemplateStateRegistryEffect:
         from .native_registry_transition import _native_script_unique_move
         script_unique_move = _native_script_unique_move(change.before, change.after)
         from .native_template_yaml_server import _controlled_reload
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         named_entity = (bool(change.runtime_before_json)
                         and change.before.get('name') != change.after.get('name')
                         and (_controlled_reload(root.composition)

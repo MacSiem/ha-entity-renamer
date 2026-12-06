@@ -348,7 +348,7 @@ def _script_attr_descriptor(entity, name):
 
 
 def _sample(hass, old, new, *, stable_service=False, allow_running=False):
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.components.script import ScriptEntity, SCRIPT_SERVICE_SCHEMA
     from homeassistant.core import HomeAssistant, HassJob, Service, ServiceRegistry, SupportsResponse
     from homeassistant.helpers import entity_registry as er

@@ -10,5 +10,11 @@
       "already_configured": "Entity Renamer jest już skonfigurowany.",
       "single_instance_allowed": "Można skonfigurować tylko jeden backend Entity Renamer."
     }
+  },
+  "issues": {
+    "untested_core_version": {
+      "title": "Home Assistant {version} nie był testowany z Entity Renamer",
+      "description": "Entity Renamer nie był testowany na Home Assistant {version}, więc jego działanie na tej wersji jest niepotwierdzone. Testowane wersje: {tested}. Zmiany nazw są sprawdzane względem formatu zapisanych danych i odrzucane przed jakąkolwiek zmianą, gdy format się różni; aktualizacje zależności niepotwierdzone dla tej wersji są wypisane w przeglądzie i podsumowaniu jako niewykonane. Przed zmianą nazw zrób pełną kopię zapasową."
+    }
   }
 }

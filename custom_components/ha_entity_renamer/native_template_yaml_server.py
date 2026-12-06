@@ -67,7 +67,7 @@ def _controlled_reload(value):
 
 
 def _plain_idle_controlled(session):
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from .native_template_state_composition import ControlledReloadComposition
     selected = [change for change in session.registry_changes if change.mapping]
     return (__version__ == '2026.11.1' and type(session.composition) is ControlledReloadComposition
@@ -211,7 +211,7 @@ def _registry_mapping(changes, composition, *, dashboard_plan=False):
                 if default_name_move:
                     allowed |= {'name', 'original_name'}
                 if _native_script_suggested_move(before, after):
-                    from homeassistant.const import __version__
+                    from .core_profile import __version__
                     _need(__version__ in ('2026.10.2', '2026.10.4'), 'source_mapping_required')
                     allowed.add('suggested_object_id')
             _need(delta <= allowed, 'source_mapping_required')

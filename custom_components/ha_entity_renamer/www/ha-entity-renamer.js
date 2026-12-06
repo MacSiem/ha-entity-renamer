@@ -514,7 +514,8 @@ function createRenameReports() {
     else if (format === 'csv') {
       const cell = value => {
         let text = value === null ? 'null' : String(value);
-        if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+        // Some spreadsheet importers ignore leading format/zero-width controls.
+        if (/^[\s\u0000-\u001f\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
         return '"' + text.replace(/"/g, '""') + '"';
       };
       const records = [['record', 'index', 'timestamp', 'timestamp_scope', 'kind', 'old', 'new', 'status', 'reason', ...referenceTypes, 'dashboard_coverage', 'reference_coverage', 'manual_repair']];
@@ -543,6 +544,24 @@ const haToolsPersistence = {
   loadSync(key) {
     try { const value = localStorage.getItem(`ha-tools-${key}`); return value ? JSON.parse(value) : null; } catch (e) { return null; }
   },
+};
+// Mirrors core_profile.py (tests/core-profile-parity.test.cjs keeps them equal).
+const _CORE_QUALIFIED = ['2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3', '2026.12.0'];
+const _CORE_MINIMUM = '2025.6.0';
+const _coreKey = version => {
+  const [head, beta] = String(version).split('b');
+  const parts = head.split('.');
+  if (String(version).split('b').length > 2 || !parts.every(part => /^\d+$/.test(part)) || (beta !== undefined && !/^\d+$/.test(beta))) return null;
+  return [...parts.map(Number), beta === undefined ? 1 : 0, beta === undefined ? 0 : Number(beta)];
+};
+const _coreCompare = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; };
+const _coreStatus = version => {
+  if (typeof version !== 'string' || !version) return null;
+  const tested = _CORE_QUALIFIED.filter(v => !v.includes('b'));
+  if (_CORE_QUALIFIED.includes(version)) return {core_version: version, core_qualified: true, core_supported: true, qualified_versions: tested};
+  const key = _coreKey(version);
+  const supported = !!key && _coreCompare(key, _coreKey(_CORE_MINIMUM)) >= 0;
+  return {core_version: version, core_qualified: false, core_supported: supported, qualified_versions: tested};
 };
 const _esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 // Only separator boundaries wrap; the full literal ID remains selectable and titled.
@@ -1990,7 +2009,10 @@ class HAEntityRenamer extends HTMLElement {
         this.shadowRoot.replaceChildren(); // do not carry private form drafts into the next authority
       }
     }
-    try {
+    // Reading computed styles forces a style recalculation; do it only when the
+    // theme object changes, not on every state update.
+    if (!this._hass || this._themeSource !== hass?.themes || this._themeLanguage !== this._lang) try {
+      this._themeSource = hass?.themes; this._themeLanguage = this._lang;
       var _bg = (getComputedStyle(this).getPropertyValue('--card-background-color') || getComputedStyle(this).getPropertyValue('--primary-background-color') || '').trim();
       var _d = false;
       if (_bg) {
@@ -2357,6 +2379,30 @@ class HAEntityRenamer extends HTMLElement {
     this.render();
   }
 
+  _reversalCandidate(entry) {
+    // Only a confirmed entity ID change whose current state still matches the
+    // history entry can be queued back; the normal Review then applies.
+    const id = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+    return !!entry && entry.operationKind !== 'device' && entry.status === 'ok'
+      && entry.writePhase === 'readback_confirmed' && typeof entry.oldId === 'string' && typeof entry.newId === 'string'
+      && entry.oldId !== entry.newId && id.test(entry.oldId) && id.test(entry.newId)
+      && this._entities.some(e => e.entity_id === entry.newId) && !this._entities.some(e => e.entity_id === entry.oldId)
+      && !this._renameQueue.some(row => row.oldId === entry.newId);
+  }
+
+  _queueReversal(currentId, previousId) {
+    if (this._loading || this._migration || this._hass?.user?.is_admin !== true) return;
+    const entry = this._visibleRenameHistory().find(l => l?.newId === currentId && l?.oldId === previousId);
+    if (!this._reversalCandidate(entry)) return;
+    this._addToQueue(currentId, previousId, undefined, 'history');
+    this._activeTab = 'queue';
+    this._message = {type: 'info', text: this._migrationText(
+      `Reversal queued: ${currentId} → ${previousId}. Review it before applying.`,
+      `Dodano odwrócenie do kolejki: ${currentId} → ${previousId}. Przejrzyj przed zastosowaniem.`)};
+    this.render();
+    this.shadowRoot.querySelector('.tab-button[data-tab="queue"]')?.focus();
+  }
+
   _removeFromQueue(oldId) {
     if (this._loading || this._migration) return;
     this._confirmDialogOpen = false;
@@ -2463,7 +2509,7 @@ class HAEntityRenamer extends HTMLElement {
     catch (error) {
       if (!current()) return;
       this._loading = false;
-      this._message = { type: 'error', text: 'Impact lookup failed: ' + this._formatError(error) };
+      this._message = { type: 'error', text: this._migrationText('Impact lookup failed: ', 'Nie udało się sprawdzić wpływu: ') + this._formatError(error) };
       this.render();
       return;
     }
@@ -2666,17 +2712,17 @@ class HAEntityRenamer extends HTMLElement {
       for (const row of automatic) {
         const entry = byId.get(row.oldId);
         if (!entry || entry.unique_id !== row.uniqueId || entry.device_id !== row.deviceId || (row.sourceIdentity && this._sourceIdentity(entry) !== row.sourceIdentity)) {
-          failures.set(row.oldId, 'Source entity changed since preview');
+          failures.set(row.oldId, this._migrationText('Source entity changed since preview', 'Encja źródłowa zmieniła się od podglądu'));
         } else if (targets[row.oldId] !== row.newId) {
-          failures.set(row.oldId, 'Automatic ID changed since preview');
+          failures.set(row.oldId, this._migrationText('Automatic ID changed since preview', 'Automatyczny ID zmienił się od podglądu'));
         } else if (byId.has(row.newId) || reserved.has(row.newId)) {
-          failures.set(row.oldId, 'Target ID collision');
+          failures.set(row.oldId, this._t.automaticConflict);
         } else {
           reserved.add(row.newId);
         }
       }
     } catch (error) {
-      for (const row of automatic) failures.set(row.oldId, 'Could not revalidate automatic ID: ' + this._formatError(error));
+      for (const row of automatic) failures.set(row.oldId, this._migrationText('Could not revalidate automatic ID: ', 'Nie można ponownie sprawdzić automatycznego ID: ') + this._formatError(error));
     }
     return failures;
   }
@@ -2743,61 +2789,24 @@ class HAEntityRenamer extends HTMLElement {
     const queueCount = this._renameQueue.length + Object.keys(this._deviceRenameQueue).length;
     const t = this._t;
 
-    this.shadowRoot.innerHTML = `
-    <style>${HA_ENTITY_RENAMER_BENTO_CSS}${createUiV3({language:this._lang}).css}
+    const css = `${HA_ENTITY_RENAMER_BENTO_CSS}${createUiV3({language:this._lang}).css}
 /* === HA Tools split — premium banners (donate / intro / prereq) === */
 
 /* Donation footer — diamond top */
 .donate-section {  margin: 24px 0 4px; padding: 20px 24px; position: relative; overflow: hidden;  background: linear-gradient(135deg, rgba(99,102,241,0.06), rgba(236,72,153,0.06));  border: 1px solid rgba(99,102,241,0.18); border-radius: var(--bento-radius-md, 18px);  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px;  font-family: 'Inter', -apple-system, sans-serif;}
 .donate-section:not([data-source="own-card"])::before {  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;  background: linear-gradient(90deg, #6366f1, #8b5cf6, #ec4899);}
-.donate-section .donate-text { flex: 1; min-width: 240px; }
 .donate-section h3 {  margin: 0 0 6px; font-size: 16px; font-weight: 700; letter-spacing: -0.02em;  background: linear-gradient(135deg, #6366f1, #ec4899);  -webkit-background-clip: text; background-clip: text; color: transparent;}
 .donate-section p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--bento-text-secondary, #57534e); letter-spacing: -0.005em; }
-.donate-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
-.donate-btn {  display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px;  border-radius: 12px; font-weight: 700; font-size: 13px; letter-spacing: -0.005em;  text-decoration: none; transition: transform 0.2s cubic-bezier(0.4,0,0.2,1), box-shadow 0.2s, filter 0.2s;  border: 1px solid transparent;}
-.donate-btn:hover { transform: translateY(-2px); filter: brightness(1.05); }
-.donate-btn.coffee {  background: linear-gradient(135deg, #FFDD00, #FFC700); color: #000;  box-shadow: 0 4px 14px -2px rgba(255, 221, 0, 0.4);}
-.donate-btn.coffee:hover { box-shadow: 0 8px 24px -4px rgba(255, 221, 0, 0.55); }
-.donate-btn.paypal {  background: linear-gradient(135deg, #0070ba, #005ea6); color: #fff;  box-shadow: 0 4px 14px -2px rgba(0, 112, 186, 0.45);}
-.donate-btn.paypal:hover { box-shadow: 0 8px 24px -4px rgba(0, 112, 186, 0.6); }
 :host(.bento-dark) .donate-section { background: linear-gradient(135deg, rgba(129,140,248,0.10), rgba(244,114,182,0.10)); border-color: rgba(129,140,248,0.25); }
 :host(.bento-dark) .donate-section h3 { background: linear-gradient(135deg, #a5b4fc, #f9a8d4); -webkit-background-clip: text; background-clip: text; color: transparent; }
 :host(.bento-dark) .donate-section p { color: #d6d3d1; }
-@media (max-width: 600px) {  .donate-section { flex-direction: column; text-align: center; padding: 18px; }  .donate-buttons { justify-content: center; width: 100%; } }
+@media (max-width: 600px) {  .donate-section { flex-direction: column; text-align: center; padding: 18px; } }
 
-/* Prereq banner — premium */
-.prereq-banner {  display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px;  border-radius: var(--bento-radius-sm, 12px); margin: 0 0 16px;  font-size: 13px; line-height: 1.55; border: 1px solid;  font-family: 'Inter', sans-serif; letter-spacing: -0.005em;  position: relative; overflow: hidden;}
-.prereq-banner::before {  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;}
-.prereq-banner.prereq-error { background: rgba(239,68,68,0.06); border-color: rgba(239,68,68,0.25); color: #991b1b; }
-.prereq-banner.prereq-error::before { background: linear-gradient(180deg, #ef4444, #f87171); }
-.prereq-banner.prereq-info  { background: rgba(99,102,241,0.06); border-color: rgba(99,102,241,0.25); color: #4338ca; }
-.prereq-banner.prereq-info::before  { background: linear-gradient(180deg, #6366f1, #8b5cf6); }
-.prereq-banner .prereq-icon { font-size: 22px; line-height: 1; padding-top: 2px; flex-shrink: 0; }
-.prereq-banner .prereq-text { flex: 1; min-width: 0; }
-.prereq-banner .prereq-text strong { font-weight: 700; letter-spacing: -0.01em; }
-.prereq-banner code {  background: rgba(0,0,0,0.06); padding: 1px 7px; border-radius: 5px;  font-size: 12px; font-family: 'JetBrains Mono', ui-monospace, monospace;  border: 1px solid rgba(0,0,0,0.08);}
-.prereq-banner .prereq-cta {  display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 10px;  background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff !important;  text-decoration: none; font-weight: 700; font-size: 12.5px; flex-shrink: 0;  letter-spacing: -0.005em;  box-shadow: 0 4px 14px -2px rgba(99,102,241,0.45);  transition: all 0.2s cubic-bezier(0.4,0,0.2,1);}
-.prereq-banner .prereq-cta:hover { transform: translateY(-1px); box-shadow: 0 8px 24px -4px rgba(99,102,241,0.6); }
-:host(.bento-dark) .prereq-banner.prereq-error { background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.30); color: #fca5a5; }
-:host(.bento-dark) .prereq-banner.prereq-info { background: rgba(129,140,248,0.10); border-color: rgba(129,140,248,0.30); color: #c7d2fe; }
-:host(.bento-dark) .prereq-banner code { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.10); }
-@media (max-width: 600px) {  .prereq-banner { flex-direction: column; align-items: stretch; padding-left: 20px; }  .prereq-banner .prereq-cta { align-self: flex-start; } }
 
 /* First-run intro banner — premium */
 .intro-banner {  position: relative; padding: 18px 52px 18px 22px; margin: 0 0 18px;  background: linear-gradient(135deg, rgba(99,102,241,0.08), rgba(236,72,153,0.06));  border: 1px solid rgba(99,102,241,0.20);  border-radius: var(--bento-radius-sm, 12px);  font-size: 13px; line-height: 1.55; overflow: hidden;  font-family: 'Inter', sans-serif; letter-spacing: -0.005em;  animation: bentoSlideIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);}
 .intro-banner::before {  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;  background: linear-gradient(90deg, #6366f1, #8b5cf6, #ec4899);}
-.intro-banner .intro-headline {  font-weight: 700; font-size: 14.5px; margin-bottom: 10px; letter-spacing: -0.02em;  background: linear-gradient(135deg, #6366f1, #ec4899);  -webkit-background-clip: text; background-clip: text; color: transparent;  display: flex; align-items: center; gap: 8px;}
-.intro-banner .intro-steps {  margin: 8px 0 0; padding: 0; list-style: none; counter-reset: introstep;}
-.intro-banner .intro-steps li {  margin-bottom: 8px; line-height: 1.55; color: var(--bento-text, #0c0a09);  padding-left: 32px; position: relative; counter-increment: introstep;  font-size: 12.5px;}
-.intro-banner .intro-steps li::before {  content: counter(introstep); position: absolute; left: 0; top: -1px;  width: 22px; height: 22px; border-radius: 50%;  background: var(--bento-card, #fff); border: 1px solid rgba(99,102,241,0.25);  display: flex; align-items: center; justify-content: center;  font-size: 12px; font-weight: 800; color: #6366f1;  font-family: 'JetBrains Mono', ui-monospace, monospace;  font-feature-settings: 'tnum' 1;}
-.intro-banner .intro-dismiss {  position: absolute; top: 12px; right: 14px;  background: var(--bento-card, transparent); border: 1px solid var(--bento-border, transparent);  cursor: pointer; font-size: 14px; line-height: 1;  color: var(--bento-text-secondary, #64748B);  padding: 4px 8px; border-radius: 999px;  transition: all 0.15s ease;}
-.intro-banner .intro-dismiss:hover {  background: var(--bento-bg-2, #e7e5e4); color: var(--bento-text, #0c0a09);  transform: rotate(90deg);}
 :host(.bento-dark) .intro-banner { background: linear-gradient(135deg, rgba(129,140,248,0.14), rgba(244,114,182,0.10)); border-color: rgba(129,140,248,0.30); }
-:host(.bento-dark) .intro-banner .intro-headline { background: linear-gradient(135deg, #a5b4fc, #f9a8d4); -webkit-background-clip: text; background-clip: text; color: transparent; }
-:host(.bento-dark) .intro-banner .intro-steps li { color: #fafaf9; }
-:host(.bento-dark) .intro-banner .intro-steps li::before { background: #16161f; border-color: rgba(129,140,248,0.35); color: #a5b4fc; }
-:host(.bento-dark) .intro-banner .intro-dismiss { background: #16161f; border-color: #27272f; color: #d6d3d1; }
-:host(.bento-dark) .intro-banner .intro-dismiss:hover { background: #27272f; color: #fafaf9; }
 
 
 
@@ -2845,29 +2854,10 @@ class HAEntityRenamer extends HTMLElement {
       .msg.error { background: var(--bento-error-light); color: var(--bento-error); border: 1px solid var(--bento-error); }
       .msg.warning { background: var(--bento-warning-light); color: var(--bento-warning); border: 1px solid var(--bento-warning); }
 
-      .rename-confirm, .apply-result {
+      .apply-result {
         margin: 0 0 16px; padding: 16px; border-radius: 10px;
         border: 1px solid var(--bento-border, #334155);
         background: var(--bento-bg, rgba(59,130,246,0.06));
-      }
-      .rename-confirm h2 {
-        margin: 0 0 4px; font-size: 16px; font-weight: 700;
-      }
-      .rename-confirm p {
-        margin: 0; color: var(--bento-text-secondary, #94A3B8);
-        font-size: 12px; line-height: 1.5;
-      }
-      .rename-confirm-counts {
-        display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0;
-      }
-      .rename-confirm-counts span {
-        padding: 4px 10px; border-radius: 999px;
-        background: rgba(59,130,246,0.12); color: var(--bento-primary, #3B82F6);
-        font-size: 12px; font-weight: 700;
-      }
-      .rename-preview {
-        max-height: 260px; overflow-y: auto; border: 1px solid var(--bento-border, #334155);
-        border-radius: 8px; background: rgba(0,0,0,0.03);
       }
       .rename-preview-row {
         display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -2875,19 +2865,6 @@ class HAEntityRenamer extends HTMLElement {
         align-items: center; font-size: 12px; font-family: 'JetBrains Mono', monospace;
       }
       .rename-preview-row:last-child { border-bottom: 0; }
-      .rename-preview-old, .rename-preview-new {
-        min-width: 0; overflow-wrap: anywhere;
-      }
-      .rename-preview-old { color: #FCA5A5; }
-      .rename-preview-new { color: #86EFAC; }
-      .rename-preview-arrow { color: var(--bento-text-secondary, #94A3B8); }
-      .rename-preview-detail {
-        grid-column: 1 / -1; color: var(--bento-text, var(--primary-text-color, #E2E8F0)); font-family: inherit; font-size: 12px;
-      }
-      .rename-preview-more, .rename-preview-empty {
-        padding: 10px; color: var(--bento-text-secondary, #94A3B8);
-        font-size: 12px; text-align: center;
-      }
       .rename-confirm-actions {
         display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px;
       }
@@ -2903,39 +2880,6 @@ class HAEntityRenamer extends HTMLElement {
         background: var(--bento-warning-light, rgba(245,158,11,0.08));
         border-color: var(--bento-warning, #F59E0B);
       }
-      .apply-result.has-failures {
-        background: var(--bento-warning-light, rgba(245,158,11,0.08));
-        border-color: var(--bento-warning, #F59E0B);
-      }
-      .apply-result-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
-      .apply-result-ok { font-size: 12px; color: var(--bento-text, #E2E8F0); }
-      .apply-result-failures { margin-top: 10px; }
-      .apply-result-failures-title {
-        font-size: 12px; font-weight: 700; color: var(--bento-warning, #F59E0B);
-        text-transform: uppercase; margin-bottom: 6px;
-      }
-      .apply-result-failure {
-        display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px;
-        padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.06);
-        font-size: 12px;
-      }
-      .apply-result-path {
-        color: var(--bento-text, #E2E8F0); font-family: 'JetBrains Mono', monospace;
-        overflow-wrap: anywhere;
-      }
-      .apply-result-error { color: #FCA5A5; overflow-wrap: anywhere; }
-
-
-
-      .search-bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-      .search-bar input {
-        flex: 1; min-width: 140px; padding: 10px 14px; border-radius: 8px; font-size: 13px;
-        border: 1px solid var(--bento-border, #334155);
-        background: var(--bento-bg, var(--primary-background-color, #0F172A));
-        color: var(--bento-text, #E2E8F0); outline: none;
-        box-sizing: border-box; width: 100%; max-width: 100%;
-      }
-      .search-bar input:focus { border-color: var(--bento-primary, #3B82F6); }
 
       .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 12px; margin-bottom: 20px; }
       .stat-card .num { font-size: 26px; font-weight: 700; }
@@ -3031,10 +2975,10 @@ class HAEntityRenamer extends HTMLElement {
           }
 
 
-        .tabs, .tab-bar { scrollbar-width: thin; scrollbar-color: var(--bento-border, #E2E8F0) transparent; }
-        .tabs::-webkit-scrollbar, .tab-bar::-webkit-scrollbar { height: 4px; }
-        .tabs::-webkit-scrollbar-track, .tab-bar::-webkit-scrollbar-track { background: transparent; }
-        .tabs::-webkit-scrollbar-thumb, .tab-bar::-webkit-scrollbar-thumb { background: var(--bento-border, #E2E8F0); border-radius: 4px; }
+        .tabs { scrollbar-width: thin; scrollbar-color: var(--bento-border, #E2E8F0) transparent; }
+        .tabs::-webkit-scrollbar { height: 4px; }
+        .tabs::-webkit-scrollbar-track { background: transparent; }
+        .tabs::-webkit-scrollbar-thumb { background: var(--bento-border, #E2E8F0); border-radius: 4px; }
 @media (max-width: 600px) {
           .card { padding: 16px; }
           h1 { font-size: 18px; }
@@ -3118,12 +3062,10 @@ class HAEntityRenamer extends HTMLElement {
         :host .btn:disabled { opacity:1;background:transparent;color:var(--bento-text,var(--primary-text-color));border:1px dashed var(--bento-border,var(--divider-color));box-shadow:none;cursor:not-allowed; }
         :host .tabs .tab-button.active { color:var(--bento-text,var(--primary-text-color)) !important; }
 
-        /* Semantic labels carry status; theme text keeps them readable on both backgrounds. */
-        .rename-preview-old,.rename-preview-new,.apply-result-error,.queue-table .old,.queue-table .new,
-        .impact-badge.automation,.impact-badge.script,.impact-badge.scene,.log-ok,.log-err,.log-error-detail {
+        .queue-table .old,.queue-table .new,.impact-badge.automation,.impact-badge.script,.impact-badge.scene,.log-ok,.log-err,.log-error-detail {
           color:var(--bento-text,var(--primary-text-color));
         }
-        .rename-confirm-counts span,.new-badge,.list-chips button[aria-pressed="true"],.msg.info,.msg.success,.msg.error,.msg.warning {
+        .new-badge,.list-chips button[aria-pressed="true"],.msg.info,.msg.success,.msg.error,.msg.warning {
           color:var(--bento-text,var(--primary-text-color));
         }
         button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[role=button]:focus-visible {
@@ -3137,14 +3079,16 @@ class HAEntityRenamer extends HTMLElement {
         .card { min-width:0;container-type:inline-size; }
         .prefix-row,.queue-actions { flex-wrap:wrap; }
         .device-header { min-height:44px;min-width:44px; }
-        .prefix-row input,.device-detail input { min-width:44px;max-width:100%; }
-        </style>
+        .prefix-row input { min-width:44px;max-width:100%; }
+        [data-er-body] { display:contents; }`;
+    const body = `
     <div class="card" ${this._writeWarning ? 'inert' : ''}>
       <h1>📱️ ${_esc(typeof this._config?.title === 'string' && this._config.title.trim() ? this._config.title : t.deviceEntityRenamer)}</h1>
       <div class="subtitle">${this._registryCount(this._devices.length,'device')} • ${this._registryCount(this._entities.length,'entity')}
         </div>
 
       ${this._renderHelp()}
+      ${this._renderCoreNotice()}
       ${this._message ? `<div class="msg ${this._message.type}">${this._loading ? '<span class="spinner"></span> ' : ''}${this._message.outcome ? createUiV3({language:this._lang}).statusHtml(this._message.outcome) : ''} ${this._message.migrationSummary ? this._renderFinishedMigration(this._message.migrationSummary) : _esc(this._message.text || '')}</div>` : ''}
       ${this._renderApplyResult()}
       ${this._renderRecoveryInventory()}
@@ -3164,12 +3108,13 @@ class HAEntityRenamer extends HTMLElement {
     </div>
     <div ${this._writeWarning ? 'inert' : ''}>${this._hass?.user?.is_admin && this._config?.show_support !== false && !_localSupportDismissed() ? _LOCAL_DONATE_HTML : ''}</div>
     ${this._writeWarning ? this._renderWriteWarning() : ''}`;
+    this._paint(css, body);
 
     this._bindHelp();
     _bindLocalSupportDismiss(this.shadowRoot);
     this._attachEvents();
     if (this._migration) {
-      this.shadowRoot.querySelectorAll('#applyPrefix,#executeRenames,#clearQueue,#analyzeImpact,#undoQueueRemoval,#applyDeviceName,#addAreaPrefix,#queueAllAutomatic,#queueEntityEdit,[data-auto-entity],[data-auto-device],[data-add-single],[data-remove-queue],[data-remove-dev-queue]').forEach(button => { button.disabled = true; });
+      this.shadowRoot.querySelectorAll('#applyPrefix,#executeRenames,#clearQueue,#analyzeImpact,#undoQueueRemoval,#applyDeviceName,#addAreaPrefix,#queueAllAutomatic,#queueEntityEdit,[data-auto-entity],[data-auto-device],[data-add-single],[data-remove-queue],[data-remove-dev-queue],[data-queue-reversal-current]').forEach(button => { button.disabled = true; });
     }
     for (const group of this.shadowRoot.querySelectorAll('[data-auto-group]')) group.open = openAutomaticDevices.has(group.dataset.autoGroup);
     this._syncListExpansion();
@@ -3181,6 +3126,21 @@ class HAEntityRenamer extends HTMLElement {
   }
 
 
+
+  _paint(css, body) {
+    // The stylesheet is parsed once per language/theme change, not on every
+    // render: only the content below it is replaced.
+    const root = this.shadowRoot;
+    // :scope does not match a ShadowRoot, so check the two children directly.
+    let style = root.firstElementChild, container = root.lastElementChild;
+    if (root.childElementCount !== 2 || !style?.hasAttribute('data-er-style') || !container?.hasAttribute('data-er-body')
+        || this._paintedCss !== css) {
+      root.innerHTML = '<style data-er-style></style><div data-er-body></div>';
+      style = root.firstElementChild; container = root.lastElementChild;
+      style.textContent = css; this._paintedCss = css;
+    }
+    container.innerHTML = body;
+  }
 
   _showEntityEditor(oldId) {
     if ((this._loading || this._migration) || this._hass?.user?.is_admin !== true) return;
@@ -3258,6 +3218,27 @@ class HAEntityRenamer extends HTMLElement {
 
   _migrationText(en, pl) { return this._lang === 'pl' ? pl : en; }
 
+  _coreUntested() {
+    const core = this._coreStatus = _coreStatus(this._hass?.config?.version);
+    return !!core && core.core_qualified === false;
+  }
+
+  _coreNoticeText() {
+    const core = this._coreStatus, version = _esc(core.core_version);
+    const tested = _esc((Array.isArray(core.qualified_versions) ? core.qualified_versions : []).join(', '));
+    if (core.core_supported === false) return this._migrationText(
+      `Home Assistant ${version} is older than the minimum supported version (${tested ? tested.split(', ')[0] : '2025.6.0'}). Native renames are refused.`,
+      `Home Assistant ${version} jest starszy niż minimalna obsługiwana wersja (${tested ? tested.split(', ')[0] : '2025.6.0'}). Natywne zmiany nazw są odrzucane.`);
+    return this._migrationText(
+      `Integration not tested on Home Assistant ${version}; behaviour is unconfirmed. Tested versions: ${tested}. Changes are checked against the stored data formats and refused before any effect when those formats differ.`,
+      `Integracja nie była testowana na Home Assistant ${version}; działanie jest niepotwierdzone. Testowane wersje: ${tested}. Zmiany są sprawdzane względem formatu zapisanych danych i odrzucane przed jakimkolwiek skutkiem, gdy format się różni.`);
+  }
+
+  _renderCoreNotice() {
+    if (!this._coreUntested() || this._hass?.user?.is_admin !== true) return '';
+    return `<div class="msg warning core-notice" role="status">${this._coreNoticeText()}</div>`;
+  }
+
   _requestWriteWarning(kind) {
     if (this._writeWarning) return;
     this._writeWarning = kind;
@@ -3286,7 +3267,7 @@ class HAEntityRenamer extends HTMLElement {
     return `<div class="write-warning-backdrop" style="position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px">
       <section role="dialog" aria-modal="true" aria-labelledby="writeWarningTitle" aria-describedby="writeWarningBody" style="background:var(--card-background-color,#fff);color:var(--primary-text-color,#111);border-radius:14px;padding:20px;max-width:36rem;max-height:90vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.4)">
         <h2 id="writeWarningTitle">${this._migrationText('Before continuing', 'Przed kontynuacją')}</h2>
-        <div id="writeWarningBody"><p>${this._migrationText('We recommend making a full Home Assistant backup before continuing.', 'Zalecamy wykonanie pełnej kopii zapasowej Home Assistant przed kontynuacją.')}</p>
+        <div id="writeWarningBody">${this._coreUntested() ? `<p class="core-warning"><strong>${this._coreNoticeText()}</strong></p>` : ''}<p>${this._migrationText('We recommend making a full Home Assistant backup before continuing.', 'Zalecamy wykonanie pełnej kopii zapasowej Home Assistant przed kontynuacją.')}</p>
         <p>${this._migrationText('This tool has been tested on multiple versions and installations with different data, but cannot guarantee coverage of every configuration. Please report problems on', 'Narzędzie testowano na wielu wersjach i instalacjach z różnymi danymi, ale nie można zagwarantować obsługi każdej konfiguracji. Zgłoś problem na')} <a href="https://github.com/MacSiem/ha-entity-renamer/issues/new" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
         <p>${this._migrationText('A required integration reload may interrupt running automations and scripts.', 'Wymagane przeładowanie integracji może przerwać trwające automatyzacje i skrypty.')}</p></div>
         <button type="button" class="btn btn-outline" id="cancelWriteWarning">${this._migrationText('Cancel', 'Anuluj')}</button>
@@ -4033,6 +4014,7 @@ class HAEntityRenamer extends HTMLElement {
               ${ui.statusHtml(resultState)} ${_entityIdHtml(l.oldId)} → ${_entityIdHtml(l.newId)}
             </span>
             ${l.error ? `<br><small class="log-error-detail">${_esc(l.error)}</small>` : ''}
+            ${this._reversalCandidate(l) ? `<div><button type="button" class="btn btn-outline" data-queue-reversal-current="${_esc(l.newId)}" data-queue-reversal-previous="${_esc(l.oldId)}">${this._migrationText('Queue reversal', 'Kolejkuj odwrócenie')}</button></div>` : ''}
             ${this._dashboardCoverageHtml(imp)}
             ${hasImpact ? `<div style="margin-top:4px;padding-left:24px;">
               <span style="font-size:12px;color:var(--bento-text-secondary,#94A3B8);">⚠️ ${t.usedIn}</span>
@@ -4051,6 +4033,8 @@ class HAEntityRenamer extends HTMLElement {
     const t = this._t;
     root.getElementById('exportRenameLog')?.addEventListener('click', e => this._openRenameExport(e.currentTarget));
     root.getElementById('reviewLegacyHistory')?.addEventListener('click', () => this._reviewLegacyHistory());
+    root.querySelectorAll('[data-queue-reversal-current]').forEach(button => button.addEventListener('click',
+      () => this._queueReversal(button.dataset.queueReversalCurrent, button.dataset.queueReversalPrevious)));
 
     // Tab switching
     root.querySelectorAll('.tab-button').forEach(btn => {
@@ -4393,4 +4377,4 @@ if (!customElements.get('ha-entity-renamer-editor')) { customElements.define('ha
 })();
 
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'ha-entity-renamer', name: 'Entity Renamer', description: 'Rename entities and devices, then review affected references', preview: false });
+if (!window.customCards.some(card => card && card.type === 'ha-entity-renamer')) window.customCards.push({ type: 'ha-entity-renamer', name: 'Entity Renamer', description: 'Rename entities and devices, then review affected references', preview: false, documentationURL: 'https://github.com/MacSiem/ha-entity-renamer' });

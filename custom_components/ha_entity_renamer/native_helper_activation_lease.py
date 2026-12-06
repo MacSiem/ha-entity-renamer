@@ -98,7 +98,7 @@ class NativeHelperActivationLease:
                       entries: tuple[ConfigEntry, ...], *,
                       guard: Callable[[], object]) -> NativeHelperActivationLease:
         from homeassistant.config_entries import ConfigEntries, ConfigEntry
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant
         from .helper_plan import NATIVE_FIELDS
 
@@ -176,7 +176,7 @@ class NativeHelperActivationLease:
         return self._manager
 
     def _binding(self) -> None:
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         _authorize(self._guard)
         try:
             current_loop = asyncio.get_running_loop()

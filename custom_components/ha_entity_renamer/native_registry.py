@@ -109,7 +109,7 @@ class NativeRegistryIO:
 
     def __init__(self, hass):
         from homeassistant.helpers import entity_registry, device_registry
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
             raise RegistryConflict('unsupported_registry_runtime')
         self.hass = hass
@@ -154,7 +154,7 @@ class NativeRegistryIO:
         from homeassistant.config_entries import ConfigEntries, ConfigEntryStore
         from .native_unload_code_proof import unchanged
         try:
-            from homeassistant.const import __version__
+            from .core_profile import __version__
             root, pins = self._b2_pins
             if __version__ not in _CORE_12_BETAS or any(
                     hashlib.sha256((root / path).read_bytes()).hexdigest() != digest
@@ -262,7 +262,7 @@ class NativeRegistryIO:
         import asyncio
         from pathlib import Path
         import homeassistant
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers.entity import Entity
         from homeassistant.helpers.entity_platform import EntityPlatform
         from .native_unload_code_proof import prove_methods, unchanged
@@ -406,7 +406,7 @@ class NativeRegistryIO:
             from .native_registry_transition import _native_script_suggested_move, _native_script_unique_move
             if (_native_script_unique_move(prepared.before, prepared.after)
                     and _native_script_suggested_move(prepared.before, prepared.after)):
-                from homeassistant.const import __version__
+                from .core_profile import __version__
                 if (__version__ not in ('2026.10.2', '2026.10.4')
                         or type(getattr(self, '_script_service_capability', None)) not in (NativeOwnScriptServiceMove, ControlledScriptCutover)):
                     raise RegistryConflict('native_suggested_change_capability_required')

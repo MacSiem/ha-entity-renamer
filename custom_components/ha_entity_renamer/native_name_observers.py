@@ -29,7 +29,7 @@ def _core11_name_rewrite_unchanged(row, change, strip):
 
 def _device_has_config_entry(device, entry_id):
     """Use Core's singular association while preserving composite membership."""
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     if __version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
         # A restored composite is a native, synthesized union of split devices.
         # Its public compatibility property still exposes every association.
@@ -86,7 +86,7 @@ class NativeNameObserver:
             require(False, 'name_native_source_unverified')
 
     def _version(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         require(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS,
                 'name_ha_version_unsupported')
         if __version__ in _CORE_12_BETAS:

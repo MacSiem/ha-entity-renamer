@@ -72,7 +72,7 @@ class NativeSourceHandoff:
         all native code, bindings and ownership before the real API attempt.
         Other existing source profiles retain their qualified legacy adapter.
         """
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.components.sensor import SensorEntity
         from homeassistant.helpers.entity_platform import async_get_platforms
         from homeassistant.helpers.entity import Entity
@@ -151,7 +151,7 @@ class NativeSourceHandoff:
     @classmethod
     async def prepare(cls, io, change, target, *, guard):
         import homeassistant
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import StateMachine
         from homeassistant.components.sensor import SensorEntity
         from homeassistant.helpers import event as event_helper

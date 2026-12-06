@@ -42,7 +42,7 @@ def capture(hass, entity, row):
 def transfer(hass, manager, captured):
     """Seed only qualifying new native entities before their first publication."""
     from homeassistant.components.energy.sensor import EnergyCostSensor, SensorManager
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.helpers import entity_registry as er
     listeners = [fn for fn in manager._update_listeners
                  if type(getattr(fn, '__self__', None)) is SensorManager

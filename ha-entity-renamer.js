@@ -514,7 +514,8 @@ function createRenameReports() {
     else if (format === 'csv') {
       const cell = value => {
         let text = value === null ? 'null' : String(value);
-        if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+        // Some spreadsheet importers ignore leading format/zero-width controls.
+        if (/^[\s\u0000-\u001f\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
         return '"' + text.replace(/"/g, '""') + '"';
       };
       const records = [['record', 'index', 'timestamp', 'timestamp_scope', 'kind', 'old', 'new', 'status', 'reason', ...referenceTypes, 'dashboard_coverage', 'reference_coverage', 'manual_repair']];
@@ -3875,4 +3876,4 @@ if (!customElements.get('ha-entity-renamer-editor')) { customElements.define('ha
 })();
 
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'ha-entity-renamer', name: 'Entity Renamer', description: 'Rename entities and devices, then review affected references', preview: false });
+if (!window.customCards.some(card => card && card.type === 'ha-entity-renamer')) window.customCards.push({ type: 'ha-entity-renamer', name: 'Entity Renamer', description: 'Rename entities and devices, then review affected references', preview: false, documentationURL: 'https://github.com/MacSiem/ha-entity-renamer' });

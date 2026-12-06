@@ -51,7 +51,7 @@ class EscrowIO:
         self._check()
 
     def _check(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import CoreState
         from homeassistant.helpers.restore_state import DATA_RESTORE_STATE, RestoreStateData
         from homeassistant.helpers.storage import Store
@@ -95,7 +95,7 @@ class EscrowIO:
                     'helper_platform_active')
 
     def _memory(self, expected):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ == '2026.11.0':
             from homeassistant.helpers import entity_registry as er
             from .native_restore_uuid import owned_slot
@@ -171,7 +171,7 @@ class EscrowIO:
         return result
 
     async def _raw(self, memory, disk, *, inactive=True, receipt=None):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         owned_uuid = None
         if __version__ == '2026.11.0':
             from homeassistant.helpers import entity_registry as er
@@ -212,7 +212,7 @@ class EscrowIO:
                 'explicit_disk_preimage_required')
         require(disk_preimage[target] == expected_target, 'disk_target_preimage_conflict')
         self._boundary(expected, inactive=True)
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         uuid_mode = __version__ == '2026.11.0'
         def current_source():
             if uuid_mode:
@@ -259,7 +259,7 @@ class EscrowIO:
         the next ordinary native unload; this narrow version never reasons about
         a concurrently accumulating active target. It never removes target.
         """
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         require(__version__ != '2026.11.0', 'uuid_restore_has_no_alias_cleanup')
         require(callable(durable_names_setup_guard), 'durable_names_setup_guard_required')
         require(source != target and type(owned_source) is bytes
@@ -322,7 +322,7 @@ class EscrowIO:
         clone = codec.materialize_integration_payload(payload)
         self._boundary(expected, inactive=True)
         witness.check_live(lease=self.lease, data=self.data)
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ == '2026.11.0':
             require(clone.entity_registry_id == before['entity_registry_id'], 'restore_uuid_payload')
             self.data.last_states_by_entity_registry_id[clone.entity_registry_id] = clone

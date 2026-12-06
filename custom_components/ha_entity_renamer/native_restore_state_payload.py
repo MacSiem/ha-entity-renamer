@@ -210,7 +210,7 @@ def deserialize(raw):
 
 def _native():
     # Lazy: pure envelope validation works without Home Assistant installed.
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.core import Context, State
     from homeassistant.helpers.json import json_bytes, json_fragment
     from homeassistant.helpers.restore_state import StoredState, RestoredExtraData, ExtraStoredData

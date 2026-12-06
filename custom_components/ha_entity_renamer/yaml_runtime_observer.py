@@ -273,7 +273,7 @@ class NativeYAMLRuntimeReadback:
 
     def _projection(self, domain, *, only_entity=None):
         from homeassistant.helpers.entity_component import DATA_INSTANCES
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if domain == 'homeassistant':
             from homeassistant.core_config import DATA_CUSTOMIZE
             from homeassistant.helpers.entity_values import EntityValues
@@ -405,7 +405,7 @@ class NativeYAMLRuntimeReadback:
         return rows, tuple(sorted(identities))
 
     def _sample(self, change):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         receipt = change.receipt
         if (__version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0') or __version__ != receipt.version
                 or str(Path(self.hass.config.config_dir).resolve()) != receipt.config_root):

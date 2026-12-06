@@ -137,7 +137,7 @@ class NativeHelperObservers:
 
     @classmethod
     async def capture(cls, hass, snapshots, mapping_proof, *, settle_timeout=15, activation_lease=None):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers import entity_registry as er
 
         require(__version__ in _HELPER_SCHEMA_VERSIONS, 'helper_ha_version_unsupported')
@@ -238,7 +238,7 @@ class NativeHelperObservers:
 
     async def validate_snapshot(self, snapshot):
         """Validate desired snapshots too (no manager equality prerequisite)."""
-        from homeassistant.const import __version__
+        from .core_profile import __version__
 
         require(__version__ in _HELPER_SCHEMA_VERSIONS, 'helper_ha_version_unsupported')
         entry_id = snapshot['identity']['entry_id']

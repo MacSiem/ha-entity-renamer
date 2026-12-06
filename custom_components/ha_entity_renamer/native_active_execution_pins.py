@@ -101,7 +101,7 @@ class ActiveWaitPins:
 
     @classmethod
     def capture(cls, root):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers.script import Script, _ScriptRun, _QueuedScriptRun
         from .native_script_config_transport import _cache_names, _graph
 

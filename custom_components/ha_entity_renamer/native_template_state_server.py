@@ -330,7 +330,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
         pc_candidate = pc_original = pc_sources = pc_energy = None
         root = Path(self.hass.config.config_dir).resolve()
         if mixed_powercalc:
-            from homeassistant.const import __version__
+            from .core_profile import __version__
             from homeassistant.components.energy.data import async_get_manager
             from .energy_native import NativeEnergy
             from .native_registry import NativeRegistryIO

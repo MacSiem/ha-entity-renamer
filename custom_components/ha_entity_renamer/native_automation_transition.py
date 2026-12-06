@@ -32,7 +32,7 @@ class NativeAutomationTransition:
     """Live native capability; callers supply no constructor/config callbacks."""
     def __init__(self, hass, *, targets=None, allow_running=False):
         import homeassistant.components.automation as native
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers.entity_component import EntityComponent
         _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1'))

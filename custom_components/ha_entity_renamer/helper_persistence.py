@@ -19,7 +19,7 @@ from .persistence import PersistenceError
 class NativeHelperPersistence:
     def __init__(self, hass):
         from homeassistant.config_entries import ConfigEntries
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         # Both pinned runtimes use ConfigEntryStore 1.5 and the same pending-write
         # fields. Keep the exact manager, store identity and full native encoder.
         if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') or type(hass.config_entries) is not ConfigEntries:

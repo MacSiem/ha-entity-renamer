@@ -24,7 +24,7 @@ def _need(value, code):
 
 def _installed():
     import homeassistant
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.components.utility_meter import sensor
     from homeassistant.helpers import entity_platform, restore_state
     from .native_utility_setup_audit import _SOURCES, _code_objects

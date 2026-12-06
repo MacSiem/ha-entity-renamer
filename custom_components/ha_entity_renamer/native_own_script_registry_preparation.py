@@ -47,7 +47,7 @@ def own_script_registry_preparation(change, inventory):
             or _content(_row(io.document('entity'), 'entity', change.identity)) != _content(before)):
         raise Refused('own_script_registry_preparation_collision') from None
     derived = dict(after, unique_id=target_unique, previous_unique_id=before['unique_id'])
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     if __version__ in ('2026.10.2', '2026.10.4'):
         # Core will derive this exact value from the Script key at next setup.
         # Include it in this same original, receipted native mutation.

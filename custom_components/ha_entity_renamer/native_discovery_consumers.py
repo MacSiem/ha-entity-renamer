@@ -298,7 +298,7 @@ async def async_observe_discovery_consumers(hass, *, guard):
     absence can prove Energy value=None. Call under the caller's operation lock.
     Caller must reobserve/compare this capture around later YAML graph awaits.
     """
-    from homeassistant.const import __version__ as version
+    from .core_profile import __version__ as version
     guard()
     dashboard = energy = ConsumerOutcome('UNKNOWN', 'consumer_evidence_unavailable')
     lovelace = energy_native = None

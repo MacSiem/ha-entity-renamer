@@ -84,7 +84,7 @@ def _job(job):
 
 class _Native:
     def __init__(self, hass):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant, EventBus, HassJob
         from homeassistant.components.automation import AutomationEntity
         from homeassistant.helpers import event, trigger

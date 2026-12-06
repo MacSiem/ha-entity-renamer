@@ -10,5 +10,11 @@
       "already_configured": "Entity Renamer is already configured.",
       "single_instance_allowed": "Only one Entity Renamer backend can be configured."
     }
+  },
+  "issues": {
+    "untested_core_version": {
+      "title": "Home Assistant {version} not tested with Entity Renamer",
+      "description": "Entity Renamer has not been tested on Home Assistant {version}, so its behaviour on this version is unconfirmed. Tested versions: {tested}. Native renames are checked against the stored data formats and are refused before any change when those formats differ; dependency updates that are not confirmed for this version are listed in Review and in the summary as not done. Make a full backup before renaming."
+    }
   }
 }

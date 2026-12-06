@@ -53,7 +53,7 @@ class PowercalcGroupOwnID:
 
     @classmethod
     async def capture(cls, phase, io, change, context, intent, observations, guard):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant, State, StateMachine
         from homeassistant.helpers import entity_registry as er
         from .powercalc_phase_session import PowercalcPhaseSession
@@ -131,7 +131,7 @@ class PowercalcGroupOwnID:
 
     def _live(self):
         from homeassistant import core
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers import entity_registry as er, entity
         from .powercalc_group_receipts import group_lineage
         _need(asyncio.current_task() is self.task and asyncio.get_running_loop() is self.loop

@@ -237,7 +237,7 @@ Cancellation drains executor work before any held descriptor can be released.
 """
     pinned = None
     try:
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         guard()
         root = hass.config.config_dir
         if (type(root) is not str or not os.path.isabs(root)

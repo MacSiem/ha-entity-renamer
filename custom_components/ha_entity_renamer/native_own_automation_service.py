@@ -22,7 +22,7 @@ def _codes(code):
 
 def capture(hass):
     import homeassistant
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.components import automation
     from homeassistant.core import HassJob, HassJobType, Service
     from homeassistant.helpers import service as service_helper

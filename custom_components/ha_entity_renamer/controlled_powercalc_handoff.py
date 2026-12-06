@@ -99,7 +99,7 @@ def _pss_foreign_unchanged(before, current, active_groups):
 
 
 def _store_writer(store):
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     from homeassistant.helpers.storage import Store
     refs = ((Store, 'async_save'), (Store, '_async_handle_write_data'),
             (Store, '_async_write_data'))
@@ -490,7 +490,7 @@ class ControlledPowercalcHandoff:
             progress.close()
 
     async def _start(self, context, progress):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.config_entries import ConfigEntryState
         from homeassistant.helpers.entity_platform import async_get_platforms
         from homeassistant.helpers.restore_state import DATA_RESTORE_STATE, RestoreStateData
@@ -673,7 +673,7 @@ class ControlledPowercalcHandoff:
         # Core 11 uses UUID-based restore ownership. Once the detached target
         # is built, remove only the exact source group moved in this intent;
         # retaining it makes a separately prepared inverse look foreign.
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         if __version__ in ('2026.11.0', '2026.11.1'):
             for counter in group_counters:
                 if counter.entity_id != counter.target_id:

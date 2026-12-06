@@ -149,7 +149,7 @@ class NativeActiveTraceProtection:
         from homeassistant.components.script.trace import ScriptTrace
         from homeassistant.components.trace import DATA_TRACE
         from homeassistant.components.trace import models, util
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers.trace import TraceElement
         from homeassistant.helpers.script import Script
         from homeassistant.util.limited_size_dict import LimitedSizeDict

@@ -33,7 +33,7 @@ class NativeOwnScriptServiceRecipients:
     async def capture(cls, hass, inventory, *, guard, scene_fence=None):
         import homeassistant
         from homeassistant.components.recorder import core, get_instance
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant
         from .native_own_id_inventory import NativeOwnIDInventory
         from .native_empty_scene import NativeEmptySceneFence

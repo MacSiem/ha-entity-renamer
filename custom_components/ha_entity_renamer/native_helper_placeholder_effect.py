@@ -311,7 +311,7 @@ class OwnHelperPlaceholder:
     @classmethod
     def capture(cls, *, io, lifecycle, chain, context, intent, observations,
                 live_guard, fresh_source_fence, validate_unload_witness, verify_live_unload_state):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import HomeAssistant, State, StateMachine
         from homeassistant.helpers import entity_registry as er
         _need(cls is OwnHelperPlaceholder and type(io) is NativeRegistryIO
@@ -395,7 +395,7 @@ class OwnHelperPlaceholder:
         return obj
 
     def _live(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant import core
         from homeassistant.helpers import entity_registry as er, entity
         from homeassistant.helpers.entity_platform import async_get_platforms

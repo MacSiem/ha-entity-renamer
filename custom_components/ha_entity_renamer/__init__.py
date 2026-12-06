@@ -860,7 +860,23 @@ async def _async_setup_entry_locked(hass, entry):
         async_register(hass)
         hass.data[DATA_WEBSOCKETS] = True
     hass.data[DATA_RUNTIME] = runtime
+    _sync_core_issue(hass)
     return True
+
+
+def _sync_core_issue(hass):
+    """Warn in Repairs when this Core release was not tested with Entity Renamer."""
+    from homeassistant.helpers import issue_registry as ir
+    from .core_profile import status
+    core = status()
+    if core['core_qualified']:
+        ir.async_delete_issue(hass, DOMAIN, 'untested_core_version')
+        return
+    ir.async_create_issue(
+        hass, DOMAIN, 'untested_core_version', is_fixable=False, is_persistent=False,
+        severity=ir.IssueSeverity.WARNING, translation_key='untested_core_version',
+        translation_placeholders={'version': core['core_version'],
+                                  'tested': ', '.join(core['qualified_versions'])})
 
 
 async def async_unload_entry(hass, entry):

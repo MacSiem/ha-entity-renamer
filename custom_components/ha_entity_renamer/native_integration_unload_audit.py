@@ -233,7 +233,7 @@ class NativeIntegrationUnloadAudit:
         self._callback = self._profile
 
     def _install(self):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.helpers.entity import Entity
         from homeassistant.helpers.restore_state import RestoreEntity, RestoreStateData
         from homeassistant.components.integration.sensor import (

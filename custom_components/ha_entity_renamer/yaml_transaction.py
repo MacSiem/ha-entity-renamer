@@ -473,7 +473,7 @@ class YAMLTransactionAdapter:
         self.hass, self.resolver, self.locks = hass, resolver, editor_locks
         self.observer, self.context = observer, context
         if runtime_version is None:
-            from homeassistant.const import __version__
+            from .core_profile import __version__
             runtime_version = __version__
         self.runtime_version = runtime_version
 

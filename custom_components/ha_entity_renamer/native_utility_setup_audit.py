@@ -370,7 +370,7 @@ def _installed_native():
     _need(sys.implementation.name == 'cpython' and sys.version_info[:2] in
           ((3, 13), (3, 14)), 'unsupported_interpreter')
     const = import_module('homeassistant.const')
-    version = const.__version__
+    version = import_module(__package__ + ".core_profile").__version__
     _need(version in _SOURCES, 'unsupported_core')
     package = import_module('homeassistant')
     root = Path(package.__file__).resolve().parent

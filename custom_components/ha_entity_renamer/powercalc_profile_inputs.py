@@ -475,7 +475,7 @@ async def compile_closed_graph(hass, checked, root, *, with_bindings=False):
     bundle = read_bundle(root)
     # Core 11's entity registry derives disabled_by from real config entries.
     # This runs only in the isolated staged checker, never in the live runtime.
-    from homeassistant.const import __version__
+    from .core_profile import __version__
     if __version__ in ('2026.11.0', '2026.11.1'):
         from homeassistant.config_entries import ConfigEntries
         need(hass.config_entries is None, 'checker_config_entries_already_initialized')

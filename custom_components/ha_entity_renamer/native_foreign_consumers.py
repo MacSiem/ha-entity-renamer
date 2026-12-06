@@ -263,7 +263,7 @@ class NativeForeignConsumers:
     """Pin current native entities and their source-bearing configuration."""
 
     def __init__(self, hass, mapping, device_names):
-        from homeassistant.const import __version__
+        from .core_profile import __version__
         from homeassistant.core import callback
         from homeassistant.helpers.dispatcher import async_dispatcher_connect
         from homeassistant.components.mqtt.discovery import MQTT_DISCOVERY_UPDATED, MQTT_DISCOVERY_NEW
