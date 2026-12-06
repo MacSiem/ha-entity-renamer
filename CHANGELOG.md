@@ -16,6 +16,14 @@
 - The validation workspace is created and removed outside the Home Assistant
   event loop, and device lookups use the per-integration API introduced in
   Core 2026.10, so Home Assistant no longer warns about them.
+- On Home Assistant 2025.6 and 2026.10, Review works again for renames that
+  move a script's own ID and for renames of UI template helpers. Both
+  previously stopped with the generic "The rename review could not be
+  verified" error before any write.
+- On Home Assistant 2026.11 and newer, a rename that would need the
+  script-scoped checks is now refused as "This selection cannot be verified
+  for migration" instead of the generic "The rename review could not be
+  verified" error. Nothing is written in either case.
 - The migration notice in the legacy Dashboard card is shown to
   administrators only.
 - Faster card: search no longer rebuilds the stylesheet or the number

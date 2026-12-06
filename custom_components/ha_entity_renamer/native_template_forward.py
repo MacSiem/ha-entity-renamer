@@ -147,6 +147,7 @@ class _UnchangedConsumers:
         self.native.check()
         if self.runtime_sample is not None:
             from .yaml_source_binding import _RuntimeSourceSampler
+            _need(type(self.runtime_sampler) is _RuntimeSourceSampler, 'source_runtime_changed')
             fence = getattr(self, 'own_fence', None)
             if fence is None:
                 actual = self.runtime_sampler.sample(self.hass, self.evidence, self.observed,
@@ -291,7 +292,14 @@ class NativeTemplateForward:
                 baseline, composition = obj.preparations.resolve_composition(obj.plan.native_inputs)
                 _need(composition == obj.composition and baseline.receipt == obj.receipt,
                       'composition_changed')
-        obj._scope, obj._runtime_scope = scope, runtime_scope
+        def operation_scope():
+            # Same contract as the YAML server's operation scope: discovery
+            # settles native consumers, so only authority and the lock apply.
+            _authorize(guard)
+            _need(hass.data.get(DATA_RUNTIME) is runtime and runtime.loaded
+                  and not runtime.unloading and runtime.operation_lock is obj.lock
+                  and obj.lock.locked(), 'runtime_scope_lost')
+        obj._scope, obj._runtime_scope, obj._operation_scope = scope, runtime_scope, operation_scope
         from .native_empty_scene import NativeEmptySceneFence
         obj.scene_fence = NativeEmptySceneFence(hass)
         try:
@@ -489,7 +497,14 @@ class NativeTemplateForward:
                       'runtime_cache_replaced')
                 baseline, composition = obj.preparations.resolve_composition(obj.plan.native_inputs)
                 _need(composition == obj.composition and baseline.receipt == obj.receipt, 'composition_changed')
-        obj._scope, obj._runtime_scope = scope, runtime_scope
+        def operation_scope():
+            # Same contract as the YAML server's operation scope: discovery
+            # settles native consumers, so only authority and the lock apply.
+            _authorize(guard)
+            _need(hass.data.get(DATA_RUNTIME) is runtime and runtime.loaded
+                  and not runtime.unloading and runtime.operation_lock is obj.lock
+                  and obj.lock.locked(), 'runtime_scope_lost')
+        obj._scope, obj._runtime_scope, obj._operation_scope = scope, runtime_scope, operation_scope
         from .native_empty_scene import NativeEmptySceneFence
         obj.scene_fence = NativeEmptySceneFence(hass)
         try:
