@@ -349,6 +349,9 @@ def _script_attr_descriptor(entity, name):
 
 def _sample(hass, old, new, *, stable_service=False, allow_running=False):
     from .core_profile import __version__
+    # Refuse before importing: Core 2026.11 moved ScriptEntity, so the import
+    # below would raise ImportError instead of this specific refusal.
+    _need(__version__ in ('2025.6.0', '2026.10.2', '2026.10.4'), 'own_id_script_scope_unsupported')
     from homeassistant.components.script import ScriptEntity, SCRIPT_SERVICE_SCHEMA
     from homeassistant.core import HomeAssistant, HassJob, Service, ServiceRegistry, SupportsResponse
     from homeassistant.helpers import entity_registry as er

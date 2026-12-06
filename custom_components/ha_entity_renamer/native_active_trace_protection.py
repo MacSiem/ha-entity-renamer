@@ -142,6 +142,10 @@ class NativeActiveTraceProtection:
 
     @classmethod
     def capture(cls, hass, entity, script, pin, projector, *, trace_keys=None, detached_expected=None, trace_scope=None):
+        from .core_profile import __version__
+        # Refuse before importing: Core 2026.11 moved ScriptEntity, so the
+        # import below would raise ImportError instead of this refusal.
+        _need(__version__ in ('2025.6.0', '2026.10.4'), 'scope_unsupported')
         import homeassistant
         from homeassistant.components.automation import AutomationEntity
         from homeassistant.components.automation.trace import AutomationTrace
