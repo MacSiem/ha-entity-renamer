@@ -2194,7 +2194,15 @@ class HAEntityRenamer extends HTMLElement {
     return this._cachedListUi;
   }
 
-  get _formatUi() { return createFormatUi.forHass(this._hass || {language:this._lang}); }
+  get _formatUi() {
+    // Building the Intl formatters is costly; reuse them while the inputs that
+    // decide them are unchanged.
+    const hass = this._hass || {language:this._lang};
+    const key = JSON.stringify([hass.locale || null, hass.language || null, hass.config?.time_zone || null,
+      typeof navigator !== 'undefined' ? navigator.language : null]);
+    if (this._formatUiKey !== key) { this._formatUiCache = createFormatUi.forHass(hass); this._formatUiKey = key; }
+    return this._formatUiCache;
+  }
 
   _registryCount(value,kind) {
     const pl=this._lang==='pl';
@@ -3080,9 +3088,31 @@ class HAEntityRenamer extends HTMLElement {
         .prefix-row,.queue-actions { flex-wrap:wrap; }
         .device-header { min-height:44px;min-width:44px; }
         .prefix-row input { min-width:44px;max-width:100%; }
-        [data-er-body] { display:contents; }`;
+        [data-er-body] { display:contents; }
+        /* Follow the active Home Assistant theme; the Bento values are fallbacks. */
+        :host {
+          --bento-primary: var(--primary-color, #6366f1);
+          --bento-primary-hover: color-mix(in srgb, var(--bento-primary) 85%, #000);
+          --bento-primary-light: color-mix(in srgb, var(--bento-primary) 10%, transparent);
+          --bento-primary-glow: color-mix(in srgb, var(--bento-primary) 35%, transparent);
+          --bento-success: var(--success-color, #10B981);
+          --bento-success-light: color-mix(in srgb, var(--bento-success) 10%, transparent);
+          --bento-success-border: color-mix(in srgb, var(--bento-success) 25%, transparent);
+          --bento-error: var(--error-color, #EF4444);
+          --bento-error-light: color-mix(in srgb, var(--bento-error) 10%, transparent);
+          --bento-error-border: color-mix(in srgb, var(--bento-error) 25%, transparent);
+          --bento-warning: var(--warning-color, #F59E0B);
+          --bento-warning-light: color-mix(in srgb, var(--bento-warning) 10%, transparent);
+          --bento-warning-border: color-mix(in srgb, var(--bento-warning) 25%, transparent);
+          --bento-info: var(--info-color, #06b6d4);
+          --bento-info-light: color-mix(in srgb, var(--bento-info) 10%, transparent);
+          --bento-info-border: color-mix(in srgb, var(--bento-info) 25%, transparent);
+          --bento-card: var(--ha-card-background, var(--card-background-color, #ffffff));
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, sans-serif));
+        }
+        ha-card.card { display:block; font-family:inherit; border-radius:var(--ha-card-border-radius, var(--bento-radius-sm, 12px)); }`;
     const body = `
-    <div class="card" ${this._writeWarning ? 'inert' : ''}>
+    <ha-card class="card" ${this._writeWarning ? 'inert' : ''}>
       <h1>📱️ ${_esc(typeof this._config?.title === 'string' && this._config.title.trim() ? this._config.title : t.deviceEntityRenamer)}</h1>
       <div class="subtitle">${this._registryCount(this._devices.length,'device')} • ${this._registryCount(this._entities.length,'entity')}
         </div>
@@ -3105,7 +3135,7 @@ class HAEntityRenamer extends HTMLElement {
       ${this._activeTab === 'log' ? this._renderLogTab() : ''}
       ${this._activeTab!=='queue' && queueCount ? `<div class="queue-bar"><span>${t.inQueue}: ${queueCount}</span><button type="button" class="btn btn-primary" id="openQueue">${this._lang==='pl'?'Przejdź do kolejki →':'Go to queue →'}</button></div>`:''}
       ${this._queueUndo && Date.now()<this._queueUndo.until ? `<div class="queue-undo" role="status"><span>${this._lang==='pl'?'Usunięto z kolejki:':'Removed from queue:'} ${_esc(this._queueUndo.row.oldId)}</span><button type="button" class="btn btn-outline" id="undoQueueRemoval">${this._lang==='pl'?'Cofnij':'Undo'}</button></div>`:''}
-    </div>
+    </ha-card>
     <div ${this._writeWarning ? 'inert' : ''}>${this._hass?.user?.is_admin && this._config?.show_support !== false && !_localSupportDismissed() ? _LOCAL_DONATE_HTML : ''}</div>
     ${this._writeWarning ? this._renderWriteWarning() : ''}`;
     this._paint(css, body);
