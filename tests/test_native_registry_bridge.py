@@ -26,6 +26,22 @@ def load(name):
     return module
 
 
+class ReaddDeviceObserver:
+    """Stand-in for NativeNameObserver: its device re-add proof reads the live HA
+    registries, which this synthetic bridge contract does not have. It only records
+    that the bridge's final fence asked for the proof."""
+    calls = []
+
+    def __init__(self, io):
+        self.io = io
+
+    def verify_readd_device(self, change):
+        self.calls.append(change.identity)
+
+
+name_observers = ModuleType(PACKAGE + ".native_name_observers")
+name_observers.NativeNameObserver = ReaddDeviceObserver
+sys.modules[name_observers.__name__] = name_observers
 recorder_module = load("recorder_guard")
 bridge_module = load("native_registry")
 Bridge = bridge_module.NativeRegistryBridge
@@ -155,6 +171,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await self.bridge.apply(change, self.guard)
         report = await self.bridge.inspect(change)
         self.assertEqual(report.position, "after")
+        self.assertIn("stable", ReaddDeviceObserver.calls)
         self.assertEqual(len(self.io.updates), 1)
         self.assertEqual(self.io.flushes, 1)
         self.assertEqual(self.io.data["entities"][0]["unique_id"], "integration-unique")

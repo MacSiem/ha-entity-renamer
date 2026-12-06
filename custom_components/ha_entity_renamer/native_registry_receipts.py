@@ -1484,6 +1484,11 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
             _fail('unknown_unresolved_intent')
         self._phase_state(context, completed)
         self._observe(observations, states)
+        change = self._original_change(context.index)
+        if type(change) is PreparedRegistryChange:
+            # Same profile rule as complete()'s validator, before the intent.
+            from .native_registry_transition import assert_profile_registry_scope
+            assert_profile_registry_scope(change, version=self.version)
         payload = {'kind': 'registry_intent', 'chain': self.root_id,
                    'binding': binding, 'source_chain': head, 'sequence': sequence,
                    'source': self._summary(states)}

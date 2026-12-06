@@ -151,6 +151,15 @@ class ReceiptedRegistryTransactionAdapter(RegistryTransactionAdapter):
         return expected
 
     async def inspect(self, step):
+        if self.context is None:
+            # Initial Coordinator preflight, before any durable record: refuse a
+            # change the profile's post-effect validator would reject.
+            from .native_registry_transition import assert_profile_registry_scope
+            from .native_registry import PreparedRegistryChange
+            change = self._change(step)
+            # Helper steps share this adapter; only registry rows are checked.
+            if type(change) is PreparedRegistryChange and change.kind in ('entity', 'device'):
+                assert_profile_registry_scope(change, version=self.chain.version)
         try:
             self.guard()
             context = self.context

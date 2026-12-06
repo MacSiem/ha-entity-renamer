@@ -172,6 +172,12 @@ class _MixedStateYAMLHooks(_TemplateStateYAMLHooks):
                         phases.abandon_reload(ticket)
                     raise
             await self.checkpoint()
+        fence = getattr(observer.dependents.phases, 'own_fence', None)
+        if fence is not None and getattr(fence, 'pending_script_callers', None) is not None:
+            # Every changed domain now runs its reloaded program: take the
+            # full Script caller inventory deferred by the Script rebind.
+            fence.confirm_controlled_script_callers()
+            await self.checkpoint()
         position = await self.runtime_position()
         _need(position in (Position.BEFORE, Position.AFTER))
         observer.assert_dependents_position(position)

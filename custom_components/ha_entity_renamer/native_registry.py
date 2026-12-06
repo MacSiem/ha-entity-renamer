@@ -371,6 +371,11 @@ class NativeRegistryIO:
 
     def mutate(self, prepared, target):
         self._check_b2_proof()
+        from .core_profile import __version__
+        from .native_registry_transition import assert_profile_registry_scope
+        # Last synchronous boundary before the native API; same profile rule
+        # as validate_registry_transition, so a forbidden change has no effect.
+        assert_profile_registry_scope(prepared, version=__version__)
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
         registry = self.registries[prepared.kind]
         source = prepared.after if target == prepared.before else prepared.before

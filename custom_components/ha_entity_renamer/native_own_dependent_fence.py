@@ -49,6 +49,7 @@ class NativeOwnDependentFence:
         self.current_token = self.original_token
         self.adopted_node = None
         self.accepted_script_service = None
+        self.pending_script_callers = None
         self.automation_service = None
         if self.domain == 'automation':
             from .native_own_automation_service import capture
@@ -149,10 +150,18 @@ class NativeOwnDependentFence:
             admission.entity, admission.script = self.entity, self.entity.action_script
 
     def rebind_after_controlled_script_reload(self):
-        """Accept only the same UUID and actual owned service after HA reload."""
+        """Accept only the same UUID and actual owned service after HA reload.
+
+        Automations reload after Scripts in the same activation and still run
+        their sealed BEFORE program here, so a caller inventory taken now
+        would read an automation calling the removed service key. Pin only
+        the exact new service owner (rechecked by every guard) and take the
+        full caller inventory in confirm_controlled_script_callers() once
+        every changed domain has been reloaded.
+        """
         from homeassistant.components.script import ScriptEntity
+        from homeassistant.core import HassJob, Service
         from homeassistant.helpers.entity_component import DATA_INSTANCES
-        from .native_own_id_inventory import NativeOwnIDInventory
         _need(self.native_readd and self.domain == 'script', 'own_dependent_rebind_unqualified')
         component = self.root.hass.data.get(DATA_INSTANCES, {}).get('script')
         matches = ([] if component is None else [entity for entity in component.entities
@@ -161,14 +170,41 @@ class NativeOwnDependentFence:
               and matches[0].entity_id in (self.old, self.new), 'own_dependent_rebind_unqualified')
         entity = matches[0]
         target = self.old if entity.entity_id == self.new else self.new
-        inventory = NativeOwnIDInventory.capture(self.root.hass,
-            {entity.entity_id: target}, moving_change=self.change, allow_running=True)
-        _need(inventory.selected_entity is entity, 'own_dependent_rebind_unqualified')
+        table = self.root.hass.services._services.get('script')
+        key, old_key = entity.unique_id, target.split('.', 1)[1]
+        service = table.get(key) if type(table) is dict and type(key) is str else None
+        job_target = getattr(getattr(service, 'job', None), 'target', None)
+        _need(type(service) is Service and type(service.job) is HassJob
+              and getattr(job_target, '__self__', None) is entity
+              and getattr(job_target, '__func__', None) is ScriptEntity._service_handler
+              and key != old_key and old_key not in table, 'own_dependent_rebind_unqualified')
         self.entity, self.current_token = entity, None
+        self.pending_script_callers = target
         admission = getattr(self.root, 'own_record_admission', None)
         if admission is not None:
-            admission.entity, admission.script, admission.inventory = entity, entity.script, inventory
-            admission.controlled_service = None
+            admission.entity, admission.script, admission.inventory = entity, entity.script, None
+            admission.controlled_service = (table, key, old_key, service, service.job,
+                                            service.job.target, service.schema, service.supports_response)
+
+    def confirm_controlled_script_callers(self):
+        """Full own-ID caller inventory after every changed domain reloaded."""
+        from .native_own_id_inventory import NativeOwnIDInventory
+        target = self.pending_script_callers
+        _need(self.native_readd and self.domain == 'script' and type(target) is str,
+              'own_dependent_rebind_unqualified')
+        entity = self.entity
+        admission = getattr(self.root, 'own_record_admission', None)
+        if admission is not None:
+            admission.check_execution()
+        inventory = NativeOwnIDInventory.capture(self.root.hass,
+            {entity.entity_id: target}, moving_change=self.change, allow_running=True)
+        _need(inventory.selected_entity is entity
+              and (admission is None or admission.controlled_service is None
+                   or inventory.service is admission.controlled_service[3]),
+              'own_dependent_rebind_unqualified')
+        self.pending_script_callers = None
+        if admission is not None:
+            admission.inventory, admission.controlled_service = inventory, None
 
     def normalize(self, sample):
         rows, blockers, tokens = sample

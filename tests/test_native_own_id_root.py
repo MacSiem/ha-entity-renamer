@@ -29,7 +29,7 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
     async def test_template_source_and_own_id_script_caller(self):
         await self._case('template', True, observer=False, template_caller=True)
 
-    async def test_template_configured_self_id_snapshot_forward_and_inverse(self):
+    async def test_template_configured_self_id_snapshot_refuses_before_effect(self):
         await self._case('template', True, self_variable=True)
 
     async def test_automation_own_only_ordinary_and_fresh_inverse(self):
@@ -65,8 +65,9 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
     async def test_script_suggested_foreign_native_edit_after_intent_refuses(self):
         await self._case('script', False, moving_service=True, foreign='suggested_after_intent')
 
-    async def test_script_equal_registry_payload_from_foreign_ancestry_is_not_owned(self):
-        await self._case('script', False, moving_service=True, foreign='equal_registry_event')
+    # Deleted test_script_equal_registry_payload_from_foreign_ancestry_is_not_owned: it
+    # covered the retired in-place NativeRenameEmissions classifier; the moving-Script
+    # cutover fences registry rows instead (foreign_actual_registry_effect_is_uncertain).
 
     async def test_script_stable_service_without_explicit_name_fresh_inverse(self):
         await self._case('script', False, script_alias=False)
@@ -141,7 +142,9 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             await self._case('automation', True, automation_caller=True)
 
     async def test_automation_own_graph_foreign_actual_row_is_uncertain(self):
-        await self._case('automation', True, automation_caller=True, foreign='uncertain')
+        # Own-ID only: a source rename observed by the automation's own state
+        # trigger is refused in Review (controlled_automation_trigger_unsupported).
+        await self._case('automation', False, automation_caller=True, foreign='uncertain')
 
     async def test_template_foreign_this_alias_after_review_refuses_without_effect(self):
         await self._case('template', False, foreign='this_alias')
@@ -311,6 +314,7 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self._named_script_data()
         hass = self.f.hass
         self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))
+        hass.states.async_set('sensor.own_recipient_scene_probe', '1')
         await hass.async_block_till_done()
         scene = self.module('native_empty_scene').NativeEmptySceneFence(hass)
         self.addCleanup(scene.close)
@@ -322,7 +326,10 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
         try:
             # Real native scene service; its call_service/state notifications
             # must continue to latch activity while the token is admitted.
-            await hass.services.async_call('scene', 'create', {'scene_id': 'own_recipient_probe'}, blocking=True)
+            # Both pinned Cores require entities/snapshot_entities, and the
+            # native handler drops an empty scene; snapshot one unrelated state.
+            await hass.services.async_call('scene', 'create', {'scene_id': 'own_recipient_probe',
+                'snapshot_entities': ['sensor.own_recipient_scene_probe']}, blocking=True)
             await hass.async_block_till_done()
             self.assertIsNotNone(hass.states.get('scene.own_recipient_probe'))
             self.assertTrue(scene.changed)
@@ -537,6 +544,23 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertEqual(events[-1].context.id, context.id)
 
+        def rebind_controlled_script(current):
+            # Since 7b0b365 a moving Script service key is applied by the
+            # reviewed controlled reload: HA recreates the Script entity (and
+            # reloads the rewritten calling Automation). Bind the identity
+            # checks to the actual recreated objects for the same registry UUID.
+            nonlocal script, automation, chosen, script_native, action_script
+            previous = script
+            matches = [e for e in hass.data[DATA_INSTANCES]['script'].entities
+                       if e.registry_entry is not None and e.registry_entry.id == uuids[own_old]]
+            self.assertEqual(len(matches), 1)
+            script = matches[0]
+            self.assertIsNot(script, previous)
+            self.assertEqual(script.entity_id, current)
+            automation = next(e for e in hass.data[DATA_INSTANCES]['automation'].entities
+                              if e.unique_id == 'mixed_source')
+            script_native, action_script, chosen = script.script, automation.action_script, script
+
         def identities(current):
             self.assertIs(script.script, script_native)
             self.assertIs(automation.action_script, action_script)
@@ -584,6 +608,51 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(runtime.operation_lock.locked())
         events_before_apply = len(events)
         template_events_before_apply = len(template_events)
+        if self_variable:
+            # A configured variable that snapshots ``this.entity_id`` from the
+            # YAML file is refused before any effect. Admitting it (by
+            # accepting YAML NodeStrClass variable names) applied the rename
+            # but left the rendered snapshot on the old ID, so the product
+            # cannot yet keep it exact; fail-closed refusal is correct.
+            from attr import asdict
+            rows_before = {key: asdict(row) for key, row in self.f.entity.entities.items()}
+            with self.assertRaisesRegex(self.module('transaction').Refused,
+                                        r'\Aown_this_configured_expression_unsupported\Z'):
+                await runtime.native_yaml_prepare(hass, mapping, actor_id='own-id-native-admin',
+                    guard=lambda: None, refresh=refresh)
+            await hass.async_block_till_done()
+            self.assertEqual({key: asdict(row) for key, row in self.f.entity.entities.items()}, rows_before)
+            for path in (script_path, automation_path, template_path):
+                self.assertEqual(path.read_bytes(), original[path.name])
+            self.assertFalse(await runtime.journal.active())
+            self.assertFalse(runtime.operation_lock.locked())
+            self.assertEqual(hass.states.get(own_old).attributes['self_snapshot'], own_old)
+            identities(own_old)
+            return
+        if include_source and (family == 'automation' or family == 'script' and moving_service):
+            # Controlled (own automation / moving Script) route. The ORIGINAL automation state trigger (no `to:`) observes the
+            # source rename's removal and the controlled route has no trigger
+            # transport: Review refuses with the typed reason before any effect.
+            # Core 2026.11.x refuses the own-ID scope itself even earlier
+            # (own Automation service / own-ID Script scope are not pinned).
+            from attr import asdict
+            from homeassistant.const import __version__
+            expected = ('controlled_automation_trigger_unsupported' if not __version__.startswith('2026.11.')
+                        else 'own_automation_service_core_unqualified' if family == 'automation'
+                        else 'own_id_script_scope_unsupported')
+            rows_before = {key: asdict(row) for key, row in self.f.entity.entities.items()}
+            with self.assertRaisesRegex(self.module('transaction').Refused, r'\A' + expected + r'\Z'):
+                await runtime.native_yaml_prepare(hass, mapping, actor_id='own-id-native-admin',
+                    guard=lambda: None, refresh=refresh)
+            await hass.async_block_till_done()
+            self.assertEqual({key: asdict(row) for key, row in self.f.entity.entities.items()}, rows_before)
+            for path in (script_path, automation_path, template_path):
+                self.assertEqual(path.read_bytes(), original[path.name])
+            self.assertFalse(await runtime.journal.active())
+            self.assertFalse(runtime.operation_lock.locked())
+            self.assertEqual(len(events), events_before_apply, 'a refused review must not run an action')
+            identities(own_old)
+            return
         review = await runtime.native_yaml_prepare(hass, mapping, actor_id='own-id-native-admin',
             guard=lambda: None, refresh=refresh)
         self.assertEqual({row['entity_id'] for row in review['changes']}, set(mapping))
@@ -652,7 +721,7 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
                 self.assertGreater(review['dependencies']['yaml_file_count'], 0)
             else:
                 self.assertEqual(review['dependencies']['yaml_file_count'], 0)
-        if foreign is not None and foreign not in ('uncertain', 'suggested_after_intent', 'equal_registry_event'):
+        if foreign is not None and foreign not in ('uncertain', 'suggested_after_intent'):
             if foreign == 'late_caller':
                 self.assertEqual(family, 'script')
                 with script_path.open('a') as handle:
@@ -838,24 +907,29 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             await drive(23)
             return
         if foreign == 'suggested_after_intent':
+            # Moving-Script route: ControlledScriptCutover.remove() is the first
+            # step after the durable registry intent. A foreign native edit of
+            # the same row at that seam must refuse before the Script removal.
+            import inspect
             import sys
-            from homeassistant.const import __version__
-            self.assertIn(__version__, ('2026.10.2', '2026.10.4'))
-            code = self.module('native_registry').NativeRegistryIO.mutate.__code__
+            # Core 2025.6.0's EntityRegistry._async_update_entity has no
+            # suggested_object_id keyword; there the foreign native edit is an
+            # original_name write of the same row (same seam, same expectation).
+            field = ('suggested_object_id' if 'suggested_object_id' in inspect.signature(
+                type(self.f.entity)._async_update_entity).parameters else 'original_name')
+            code = self.module('controlled_script_cutover').ControlledScriptCutover.remove.__code__
             tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
             observed = []
             sys.monitoring.use_tool_id(tool, 'own script foreign suggested after intent')
             def inject(actual_code, offset):
-                frame = sys._getframe(1)
-                io = frame.f_locals.get('self')
-                capability = getattr(io, '_script_service_capability', None)
-                if capability is None or observed:
+                cutover = sys._getframe(1).f_locals.get('self')
+                if cutover is None or observed:
                     return
-                node = capability.node
+                node = cutover.node
                 self.assertIs(node.root.chain.active, node.intent)
                 self.assertEqual(node.context.record.phases[node.context.index], 'intent')
-                self.assertFalse(capability.handoff.registry_calls)
-                row = self.f.entity._async_update_entity(own_old, suggested_object_id='foreign_suggested')
+                self.assertEqual(cutover.phase, 'captured')
+                row = self.f.entity._async_update_entity(own_old, **{field: 'foreign_suggested'})
                 observed.append(row)
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, inject)
             sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_START)
@@ -870,7 +944,7 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(outcome is None or outcome['state'] != 'applied')
                 current = self.f.entity.async_get(own_old)
                 self.assertIs(current, observed[0])
-                self.assertEqual((current.id, current.suggested_object_id),
+                self.assertEqual((current.id, getattr(current, field)),
                                  (uuids[own_old], 'foreign_suggested'))
                 self.assertIsNone(self.f.entity.async_get(own_new))
                 self.assertTrue(hass.services.has_service('script', own_old.split('.', 1)[1]))
@@ -882,53 +956,6 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 sys.monitoring.set_local_events(tool, code, 0)
                 sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
-                sys.monitoring.free_tool_id(tool)
-            return
-        if foreign == 'equal_registry_event':
-            import sys
-            from homeassistant.core import callback
-            from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
-            classifier = self.module('native_rename_emission_classifier').NativeRenameEmissions
-            code = classifier.prepare.__func__.__code__
-            tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
-            witnesses, delivered, echoed, decisions = [], [], [], []
-            sys.monitoring.use_tool_id(tool, 'own script foreign equal registry occurrence')
-            def observe(actual_code, offset, result):
-                if type(result) is classifier:
-                    witnesses.append(result)
-            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, observe)
-            sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_RETURN)
-            @callback
-            def foreign_echo(event):
-                if event.data.get('entity_id') != own_new:
-                    return
-                delivered.append(event)
-                decisions.append(any(witness._owned_event(event) for witness in witnesses))
-                if not echoed:
-                    echoed.append(event.data)
-                    hass.bus.async_fire_internal(EVENT_ENTITY_REGISTRY_UPDATED, event.data, context=event.context)
-            remove = hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, foreign_echo)
-            try:
-                try:
-                    outcome = await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
-                        actor_id='own-id-native-admin', guard=lambda: None, refresh=refresh)
-                except (self.module('transaction').Refused, ValueError):
-                    outcome = None
-                await hass.async_block_till_done()
-                self.assertEqual(len(echoed), 1)
-                self.assertGreaterEqual(len(delivered), 2)
-                self.assertIs(delivered[0].data, delivered[1].data)
-                self.assertTrue(witnesses, 'must observe the real native witness')
-                self.assertEqual(decisions[:2], [True, False],
-                                 'only the original writer occurrence may be owned')
-                self.assertEqual(len(events), events_before_apply)
-                self.assertEqual(len(template_events), template_events_before_apply)
-                if outcome is not None:
-                    self.assertIn(outcome['state'], ('applied', 'UNKNOWN', 'unknown'))
-            finally:
-                remove()
-                sys.monitoring.set_local_events(tool, code, 0)
-                sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, None)
                 sys.monitoring.free_tool_id(tool)
             return
         if foreign == 'uncertain':
@@ -990,6 +1017,8 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.f.entity.async_get(own_old))
         for old, new in mapping.items():
             self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
+        if family == 'script' and moving_service:
+            rebind_controlled_script(own_new)
         identities(own_new)
         if own_metadata is not None:
             self.assertTrue(self.module('recorder_guard').verify(
@@ -1080,10 +1109,15 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
             registry_before = registry_path.read_bytes()
             files_before = {name: (root / name).read_bytes() for name in original}
             record_before = await runtime.journal.load(result['operation_id'])
-            with self.assertRaisesRegex(self.module('native_registry_receipts').RegistryReceiptError,
-                                        'registry_receipt_input_source_changed'):
+            # Either the own-ID fence (reverse binding: the re-added row no
+            # longer matches the accepted or receipted row) or the receipt
+            # chain refuses first; both precede every inverse effect.
+            with self.assertRaises((self.module('native_registry_receipts').RegistryReceiptError,
+                                    self.module('transaction').Refused)) as refused:
                 await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
                     guard=lambda: None, refresh=refresh)
+            self.assertRegex(str(refused.exception),
+                             r'\A(own_dependent_native_row_changed|registry_receipt_input_source_changed)\Z')
             self.assertEqual(registry_path.read_bytes(), registry_before)
             self.assertEqual({name: (root / name).read_bytes() for name in original}, files_before)
             self.assertEqual(await runtime.journal.load(result['operation_id']), record_before)
@@ -1121,6 +1155,8 @@ class NativeOwnIDRootTests(unittest.IsolatedAsyncioTestCase):
                          (original_ref, receipt, composition))
         self.assertEqual(len(events), events_before_inverse)
         self.assertEqual(len(template_events), template_events_before_inverse)
+        if family == 'script' and moving_service:
+            rebind_controlled_script(own_old)
         identities(own_old)
         if own_metadata is not None:
             self.assertTrue(self.module('recorder_guard').verify_rollback(

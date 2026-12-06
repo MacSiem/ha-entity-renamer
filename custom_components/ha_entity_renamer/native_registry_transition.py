@@ -248,6 +248,42 @@ def _native_script_unique_move(before, after):
     return all(_equal(before[key], after[key]) for key in before if key not in ignored)
 
 
+def profile_registry_scope_ok(before, after, *, version, powercalc_group_effect=False):
+    """Core-profile registry scope shared by every pre-effect boundary and the
+    post-effect validator, so the two cannot drift.
+
+    Profile 2026.12.0b3 (also used by Core 2026.12.0): one entity row whose
+    entity_id is the only changed field; no Script/Automation platform and no
+    Powercalc group effect. Other profiles keep their existing rules.
+    """
+    if version != '2026.12.0b3':
+        return True
+    return not (type(before) is not dict or type(after) is not dict
+                or before.get('platform') in ('script', 'automation')
+                or powercalc_group_effect is not False or before.keys() != after.keys()
+                or {k for k in before if not _equal(before[k], after[k])} != {'entity_id'})
+
+
+def assert_profile_registry_scope(prepared, *, version, powercalc_group_effect=False):
+    """Refuse a change the profile's post-effect validator would reject.
+
+    Read-only; call before any durable intent or native registry API call.
+    """
+    from .transaction import Refused
+    if version != '2026.12.0b3':
+        return
+    try:
+        ok = (type(prepared) is PreparedRegistryChange and prepared.kind == 'entity'
+              and profile_registry_scope_ok(_loads(prepared.before_json.encode('utf-8')),
+                                            _loads(prepared.after_json.encode('utf-8')),
+                                            version=version,
+                                            powercalc_group_effect=powercalc_group_effect))
+    except (RegistryTransitionError, UnicodeError, AttributeError, TypeError):
+        ok = False
+    if not ok:
+        raise Refused('registry_profile_scope_unsupported') from None
+
+
 def validate_registry_transition(source_raw, result_raw, prepared, *, version,
                                  direction, native_effect_audit, powercalc_group_effect=False):
     """Validate exactly one entity/device rename in two full storage envelopes.
@@ -282,10 +318,8 @@ def validate_registry_transition(source_raw, result_raw, prepared, *, version,
         after = _loads(prepared.after_json.encode('utf-8'))
     except UnicodeError:
         _fail('registry_transition_preparation_invalid')
-    if version == '2026.12.0b3' and (type(before) is not dict or type(after) is not dict
-            or before.get('platform') in ('script', 'automation')
-            or powercalc_group_effect is not False or before.keys() != after.keys()
-            or {k for k in before if not _equal(before[k], after[k])} != {'entity_id'}):
+    if not profile_registry_scope_ok(before, after, version=version,
+                                     powercalc_group_effect=powercalc_group_effect):
         _fail('registry_transition_scope_invalid')
     script_unique_move = prepared.kind == 'entity' and _native_script_unique_move(before, after)
     allowed = ({'entity_id', 'name', 'unique_id', 'previous_unique_id'} if script_unique_move else
