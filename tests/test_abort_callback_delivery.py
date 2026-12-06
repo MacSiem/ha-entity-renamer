@@ -57,6 +57,9 @@ class AbortCleanupPeer(unittest.IsolatedAsyncioTestCase):
         self.owner.event = types.SimpleNamespace(_run_async_call_action=self.dispatch)
         self.owner.states = {}
         self.owner._issued_timers = {}
+        # close() also quiesces source observers; none are issued here.
+        self.owner._issued_source_observers = {}
+        self.owner._retired_source_observers = set()
 
     async def asyncTearDown(self):
         for handle in self.handles:
