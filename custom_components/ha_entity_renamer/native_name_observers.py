@@ -189,7 +189,15 @@ class NativeNameObserver:
                 and bool(identifiers or connections), 'readd_device_identity_missing')
         registry = dr.async_get(self.hass)
         device = registry.async_get(row.device_id)
-        found = registry.async_get_device(identifiers=identifiers, connections=connections)
+        if hasattr(registry, 'async_get_devices'):
+            # Core 2026.10+: identifiers are unique only within a config entry.
+            # Membership follows _device_has_config_entry, so composites keep their rule.
+            matches = [candidate for candidate in registry.async_get_devices(
+                           identifiers=identifiers, connections=connections)
+                       if _device_has_config_entry(candidate, entry.entry_id)]
+            found = matches[0] if len(matches) == 1 else None
+        else:
+            found = registry.async_get_device(identifiers=identifiers, connections=connections)
         require(device is not None and found is device
                 and identifiers <= device.identifiers and connections <= device.connections
                 and _device_has_config_entry(device, entry.entry_id),
