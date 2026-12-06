@@ -110,6 +110,16 @@ class DashboardPlanTests(unittest.TestCase):
 
     def test_strategy_is_coverage_blocker_but_unknown_feature_is_traversed(self):
         self.assertTrue(plan_dashboard({'strategy': {'type': 'custom:dynamic'}}, self.mapping).markers)
+
+    def test_builtin_registry_strategy_without_options_needs_no_change(self):
+        for kind in ('map', 'original-states', 'areas', 'home'):
+            result = plan_dashboard({'strategy': {'type': kind}}, self.mapping)
+            self.assertFalse(result.markers, kind); self.assertFalse(result.changes, kind)
+        view = plan_dashboard({'views': [{'strategy': {'type': 'map'}}]}, self.mapping)
+        self.assertFalse(view.markers)
+        for strategy in ({'type': 'map', 'hidden_entities': ['sensor.old']}, {'type': 'original-states', 'areas': {}},
+                         {'type': 'iframe'}, {'type': 'custom:map'}, {'type': 'MAP'}):
+            self.assertTrue(plan_dashboard({'strategy': strategy}, self.mapping).markers, strategy)
         result = self.plan([{'type': 'tile', 'entity': 'sensor.old',
                              'features': [{'type': 'custom:feature', 'entity': 'sensor.old'}]}])
         self.assertFalse(result.markers)

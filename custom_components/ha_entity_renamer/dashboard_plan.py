@@ -439,7 +439,8 @@ def _legacy_plan_dashboard(config, mapping):
                     for name, definition in child.items():
                         if type(definition) is not dict or not _passive_template(definition, mapping):
                             block(p + (name,), 'dynamic_button_template')
-            elif key == 'strategy': block(p, 'dynamic_dashboard_strategy')
+            elif key == 'strategy':
+                if not _static_builtin_strategy(child): block(p, 'dynamic_dashboard_strategy')
             elif key == 'views' and role == 'root': sequence(child, p, 'view')
             elif key == 'sections' and role == 'view': sequence(child, p, 'section')
             elif key == 'cards' and (role in {'view', 'section'} or kind in {'grid', 'horizontal-stack', 'vertical-stack'}):
@@ -518,6 +519,16 @@ _ENTITY_TOKEN = re.compile(r'(?<![A-Za-z0-9_.])([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?!
 _ACTIVE_ACCESS = re.compile(r'\b(?:states|hass|callService)\s*[.(\[]', re.ASCII)
 
 
+# Built-in strategies that build their content from the live registries when
+# the dashboard renders. With no options they store no entity ID, so a rename
+# needs no change. Home Assistant creates the Map dashboard this way.
+_REGISTRY_STRATEGIES = frozenset({'map', 'original-states', 'areas', 'home'})
+
+
+def _static_builtin_strategy(value):
+    return type(value) is dict and set(value) == {'type'} and value['type'] in _REGISTRY_STRATEGIES
+
+
 def plan_dashboard(config, mapping):
     """Plan bounded, typed references across a dashboard independent of card type.
 
@@ -566,7 +577,7 @@ def plan_dashboard(config, mapping):
     def walk(value, path=(), key=None, list_reference=False, parent=None, variables=None):
         if type(value) is dict:
             # Strategies load a source outside the configuration tree.
-            if key == 'strategy' and value:
+            if key == 'strategy' and value and not _static_builtin_strategy(value):
                 mark(path, 'dynamic_dashboard_strategy', 'Dashboard strategy loads an external source')
             if type(value.get('variables')) is dict:
                 variables = value['variables']
