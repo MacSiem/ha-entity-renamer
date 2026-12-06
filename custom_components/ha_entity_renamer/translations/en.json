@@ -15,6 +15,10 @@
     "untested_core_version": {
       "title": "Home Assistant {version} not tested with Entity Renamer",
       "description": "Entity Renamer has not been tested on Home Assistant {version}, so its behaviour on this version is unconfirmed. Tested versions: {tested}. Native renames are checked against the stored data formats and are refused before any change when those formats differ; dependency updates that are not confirmed for this version are listed in Review and in the summary as not done. Make a full backup before renaming."
+    },
+    "unsupported_core_version": {
+      "title": "Home Assistant {version} is not supported by Entity Renamer",
+      "description": "Entity Renamer needs Home Assistant {minimum} or newer. On {version} it shows the current names and refuses every rename before any change. Update Home Assistant to use renames. Tested versions: {tested}."
     }
   }
 }

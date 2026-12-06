@@ -865,17 +865,22 @@ async def _async_setup_entry_locked(hass, entry):
 
 
 def _sync_core_issue(hass):
-    """Warn in Repairs when this Core release was not tested with Entity Renamer."""
+    """Warn in Repairs when this Core release is untested or below the minimum."""
     from homeassistant.helpers import issue_registry as ir
-    from .core_profile import status
+    from .core_profile import MINIMUM, status
     core = status()
-    if core['core_qualified']:
-        ir.async_delete_issue(hass, DOMAIN, 'untested_core_version')
+    wanted = (None if core['core_qualified'] else
+              'untested_core_version' if core['core_supported'] else 'unsupported_core_version')
+    for issue in ('untested_core_version', 'unsupported_core_version'):
+        if issue != wanted:
+            ir.async_delete_issue(hass, DOMAIN, issue)
+    if wanted is None:
         return
     ir.async_create_issue(
-        hass, DOMAIN, 'untested_core_version', is_fixable=False, is_persistent=False,
-        severity=ir.IssueSeverity.WARNING, translation_key='untested_core_version',
-        translation_placeholders={'version': core['core_version'],
+        hass, DOMAIN, wanted, is_fixable=False, is_persistent=False,
+        severity=ir.IssueSeverity.WARNING if core['core_supported'] else ir.IssueSeverity.ERROR,
+        translation_key=wanted,
+        translation_placeholders={'version': core['core_version'], 'minimum': MINIMUM,
                                   'tested': ', '.join(core['qualified_versions'])})
 
 
