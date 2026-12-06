@@ -1,4 +1,4 @@
-"""Actual target starts AFTER bind, during apply refresh, before operation admission."""
+"""Actual target starts AFTER bind, during apply refresh; the controlled reload interrupts it."""
 import asyncio
 import sys
 import unittest
@@ -20,16 +20,19 @@ class NativeScriptLateBusyTests(unittest.IsolatedAsyncioTestCase):
     stimulus = waits.NativeScriptUnrelatedWaitTests.stimulus
     data = waits.NativeScriptUnrelatedWaitTests.data
 
-    async def test_late_busy_direct_apply_has_no_operation_record_or_native_api(self):
+    async def test_late_busy_direct_apply_interrupts_target_under_controlled_reload(self):
         await self._late_busy(retained=False)
 
-    async def test_late_busy_retained_apply_has_no_operation_record_or_native_api(self):
+    async def test_late_busy_retained_apply_interrupts_target_under_controlled_reload(self):
         await self._late_busy(retained=True)
 
-    async def test_late_busy_inverse_preserves_applied_record_until_target_finishes(self):
+    async def test_late_busy_inverse_interrupts_target_under_controlled_reload(self):
         await self._late_busy(retained=False, rollback=True)
 
     async def _late_busy(self, *, retained, rollback=False):
+        # Since 7b0b365 the plan uses ControlledReloadComposition: a target that
+        # starts after bind is reloaded with the reviewed allow_running
+        # permission (README "Decide before writing"), not refused.
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         runtime, mapping, uuids, _, _ = await self.data(with_automation=False)
@@ -55,13 +58,16 @@ class NativeScriptLateBusyTests(unittest.IsolatedAsyncioTestCase):
         server = self.module('native_template_yaml_server').NativeTemplateYAMLServer
         io = self.module('native_registry').NativeRegistryIO
         codes, calls = ((server.rollback if rollback else server.apply).__code__, io.mutate.__code__), []
+        permission_codes, permissions = waits.reload_permission_codes(self.module), []
         armed, task = False, None
-        safely_admitted_inverse = False
         tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
         sys.monitoring.use_tool_id(tool, 'actual target starts in apply refresh after bind')
         def started(code, offset):
             nonlocal armed
-            actor = sys._getframe(1).f_locals.get('self')
+            frame = sys._getframe(1)
+            if waits.observe_reload_permission(permission_codes, hass, frame, permissions):
+                return
+            actor = frame.f_locals.get('self')
             if actor.hass is not hass:
                 return
             if code is codes[0]:
@@ -78,59 +84,73 @@ class NativeScriptLateBusyTests(unittest.IsolatedAsyncioTestCase):
                 witness.assert_live(self)
         try:
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, started)
-            for code in codes:
+            for code in (*codes, *permission_codes):
                 sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_START)
             if rollback:
                 applied = await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
                 self.assertEqual(applied['state'], 'applied')
-                before_record = await runtime.journal.load(applied['operation_id'])
-                current_files = {name: (root / name).read_bytes() for name in original}
+                record = await runtime.journal.load(applied['operation_id'])
+                self.assertEqual(record.status, 'applied')
+                waits.assert_controlled_reload(self, runtime, record.plan)
                 self.assertIsNone(task)
+                # The applied reload replaced the Script; the late target runs
+                # on the current native Script during the inverse refresh.
+                witness.close()
+                entity = next(iter(hass.data[DATA_INSTANCES]['script'].entities))
+                witness = NativeScriptWaitWitness(hass, entity.script)
+                permissions.clear()
             elif retained:
                 review = await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
                     guard=lambda: None, refresh=refresh)
+                waits.assert_controlled_reload(self, runtime, runtime.reviews[review['operation_id']].plan)
                 self.assertIsNone(task)
             before_calls = len(calls)
-            with self.assertRaises((ValueError, self.module('transaction').Refused)):
-                if rollback:
-                    await runtime.native_yaml_reverse(hass, applied['operation_id'], applied['fingerprint'],
-                        guard=lambda: None, refresh=refresh)
-                elif retained:
-                    await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
+            if rollback:
+                result = await runtime.native_yaml_reverse(hass, applied['operation_id'], applied['fingerprint'],
+                    guard=lambda: None, refresh=refresh)
+                self.assertEqual(result['state'], 'rolled_back')
+            else:
+                if retained:
+                    result = await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
                         actor_id='synthetic-admin', guard=lambda: None, refresh=refresh)
                 else:
-                    await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
+                    result = await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
+                self.assertEqual(result['state'], 'applied')
+                record = await runtime.journal.load(result['operation_id'])
+                self.assertEqual(record.status, 'applied')
+                waits.assert_controlled_reload(self, runtime, record.plan)
             self.assertIsNotNone(task, 'the target must start only after actual bind')
-            witness.assert_live(self)
-            self.assertEqual(len(calls), before_calls)
-            if rollback:
-                self.assertEqual(await runtime.journal.load(applied['operation_id']), before_record)
-            else:
-                self.assertFalse(await runtime.journal.all(), 'late busy target must not create a pending operation')
+            self.assertTrue(permissions)
+            self.assertTrue(all(allowed is True for _, allowed in permissions), permissions)
+            # The reviewed reload stopped the late execution before its last step.
+            self.assertTrue(await waits.settle_task(task))
+            self.assertTrue(witness.held['task'].done())
+            self.assertTrue(witness.held['handle'].cancelled())
+            self.assertGreater(len(calls), before_calls)
             self.assertFalse(runtime.operation_lock.locked())
             for previous, proposed in mapping.items():
-                present, absent = (proposed, previous) if rollback else (previous, proposed)
+                present, absent = (previous, proposed) if rollback else (proposed, previous)
                 self.assertEqual(self.f.entity.async_get(present).id, uuids[previous])
                 self.assertIsNone(self.f.entity.async_get(absent))
-            for name, contents in (current_files if rollback else original).items():
-                self.assertEqual((root / name).read_bytes(), contents)
+            if rollback:
+                for name, contents in original.items():
+                    self.assertEqual((root / name).read_bytes(), contents)
+            else:
+                self.assertNotEqual(path.read_bytes(), original['mixed_scripts.yaml'])
             self.assertEqual(events, ['late_script_started'])
-            safely_admitted_inverse = rollback
         finally:
-            for code in codes:
+            for code in (*codes, *permission_codes):
                 sys.monitoring.set_local_events(tool, code, 0)
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
             sys.monitoring.free_tool_id(tool)
             witness.close()
             if task is not None:
                 hass.bus.async_fire('late_script_release')
-                await asyncio.wait_for(asyncio.shield(task), 5)
+                self.assertTrue(await waits.settle_task(task))
                 await hass.async_block_till_done()
-        self.assertEqual(events, ['late_script_started', 'late_script_finished'])
-        if safely_admitted_inverse:
-            # The exact applied record was independently confirmed unchanged,
-            # and the real action has naturally finished. Fresh inverse now.
-            restored = await runtime.native_yaml_reverse(hass, applied['operation_id'], applied['fingerprint'],
+        self.assertEqual(events, ['late_script_started'])
+        if not rollback:
+            restored = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
                 guard=lambda: None, refresh=refresh)
             self.assertEqual(restored['state'], 'rolled_back')
             for previous, proposed in mapping.items():

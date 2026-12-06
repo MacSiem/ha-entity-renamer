@@ -137,7 +137,7 @@ class OrdinaryRegistryPublicTests(unittest.IsolatedAsyncioTestCase):
                 with native_diagnostics(self.module):
                     response = await self._request(ws, 1, 'prepare', **payload)
                 self._result('prepare', response)
-                if broken_subscription:
+                if broken_subscription and not preflight_only:
                     self.assertFalse(response['success'], response)
                     self.assertEqual(response['error']['code'], 'prepare_unavailable')
                     self.assertEqual(await runtime.journal.all(), ())
@@ -273,7 +273,16 @@ class OrdinaryRegistryPublicTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.const import __version__
         if __version__ == '2025.6.0':
             self.skipTest('Core 2025 does not use this keyed subscription')
-        await self._flow('device', broken_subscription=True)
+        if __version__ in ('2026.10.2', '2026.10.4'):
+            # Core 2026.10 resubscribes with the old registry entry, so a
+            # registry-only device_id change leaves no device subscription and
+            # the device-name update would never reach this entity: refuse.
+            await self._flow('device', broken_subscription=True)
+        else:
+            # Core 2026.11 resubscribes after storing the new registry entry,
+            # so the same change yields a real keyed subscription to the device.
+            # The product proves it and admits the plan; nothing is written.
+            await self._flow('device', broken_subscription=True, preflight_only=True)
 
     async def test_device_subscription_valid_preflight(self):
         from homeassistant.const import __version__

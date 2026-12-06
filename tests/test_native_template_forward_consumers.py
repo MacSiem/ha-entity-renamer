@@ -73,7 +73,7 @@ class NativeTemplateForwardConsumerTests(forward.NativeTemplateForwardTests):
         self.empty_consumers = True
         await self.test_server_forward_then_fresh_strict_reverse_same_original()
 
-    async def _consumer_negative(self, family, *, late=False, marker=False):
+    async def _consumer_negative(self, family, *, late=False, marker=None, admitted=False):
         module, entry, mapping, _, original, _ = await self._fixture()
         runtime = await self._runtime(module)
         factory = module('native_template_forward').NativeTemplateForward
@@ -81,8 +81,16 @@ class NativeTemplateForwardConsumerTests(forward.NativeTemplateForwardTests):
             return None
         async def change():
             if family == 'dashboard':
-                config = {'views': [{'cards': [{'type': 'custom:unsupported'}] if marker else [
-                    {'type': 'entity', 'entity': next(iter(mapping))}]}]}
+                if marker == 'literal':
+                    # Custom card with the selected ID in an unclassified field.
+                    cards = [{'type': 'custom:unsupported', 'note': 'uses ' + next(iter(mapping))}]
+                elif marker == 'opaque':
+                    # Custom card without any selected-ID hit (README: custom
+                    # references may not be discoverable; no literal hit admits).
+                    cards = [{'type': 'custom:unsupported'}]
+                else:
+                    cards = [{'type': 'entity', 'entity': next(iter(mapping))}]
+                config = {'views': [{'cards': cards}]}
                 await self.dashboard.async_save(config)
             elif family == 'dashboard_yaml':
                 from homeassistant.components.lovelace.const import LOVELACE_DATA
@@ -115,11 +123,18 @@ class NativeTemplateForwardConsumerTests(forward.NativeTemplateForwardTests):
                     session = await factory.prepare(self.f.hass, mapping, guard=lambda: None, refresh=refresh)
                 await change()
                 before = await self._flush_documents()
-                with self.assertRaises((ValueError, module('transaction').Refused)):
-                    if late:
-                        await session.apply()
-                    else:
-                        await factory.prepare(self.f.hass, mapping, guard=lambda: None, refresh=refresh)
+                if admitted:
+                    # Review only: preparation is admitted and has no effect.
+                    session = await factory.prepare(self.f.hass, mapping, guard=lambda: None, refresh=refresh)
+                    self.assertIsNotNone(session)
+                    session.close()
+                    session = None
+                else:
+                    with self.assertRaises((ValueError, module('transaction').Refused)):
+                        if late:
+                            await session.apply()
+                        else:
+                            await factory.prepare(self.f.hass, mapping, guard=lambda: None, refresh=refresh)
                 self._same_native_documents(before, await self._flush_documents())
                 self.assertEqual(module('helper_native').read_entry(self.f.hass, entry.entry_id), original)
                 self.assertEqual(entry.state.value, 'loaded')
@@ -137,8 +152,13 @@ class NativeTemplateForwardConsumerTests(forward.NativeTemplateForwardTests):
     async def test_actual_script_reference_refuses(self):
         await self._consumer_negative('script')
 
-    async def test_actual_dashboard_marker_refuses_without_literal_hit(self):
-        await self._consumer_negative('dashboard', marker=True)
+    async def test_actual_dashboard_custom_card_literal_hit_refuses(self):
+        await self._consumer_negative('dashboard', marker='literal')
+
+    async def test_actual_dashboard_custom_card_without_literal_hit_is_admitted(self):
+        # Since the generic dashboard qualification (d5541ad, 575ef21) a custom
+        # card without a selected-ID hit no longer blocks the review.
+        await self._consumer_negative('dashboard', marker='opaque', admitted=True)
 
     async def test_unproved_native_yaml_dashboard_route_refuses(self):
         await self._consumer_negative('dashboard_yaml')

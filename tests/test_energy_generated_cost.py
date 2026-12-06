@@ -189,6 +189,8 @@ class GeneratedCostFenceTests(unittest.IsolatedAsyncioTestCase):
                     change = PreparedEnergy(snapshot, after, revision(after))
                     native = object.__new__(NativeEnergy)
                     native._lock, native._failed, native.allow_generated_costs = asyncio.Lock(), False, True
+                    # Generated-cost moves exist only on non-b3 profiles (b3 refuses them up front).
+                    native._b3 = False
                     native.hass = object()
                     native.manager = type('Manager', (), {})()
                     native.manager.data = before
@@ -217,7 +219,10 @@ class GeneratedCostFenceTests(unittest.IsolatedAsyncioTestCase):
                         if conflict == 'identity':
                             ids[0] = 'foreignuuid'
                     with patch('custom_components.ha_entity_renamer.recorder_guard.NativeRecorderGuard', return_value=recorder), \
-                         patch('custom_components.ha_entity_renamer.history_guard.NativeHistoryGuard', return_value=history):
+                         patch('custom_components.ha_entity_renamer.history_guard.NativeHistoryGuard', return_value=history), \
+                         patch('custom_components.ha_entity_renamer.energy_cost_continuity.capture', return_value=object()):
+                        # 2026.10.x/11.x profiles capture cost continuity (live states) before
+                        # detach; this fence test has no live hass, so the capture is stubbed.
                         with self.assertRaises((Refused, PersistenceError)):
                             await native.write(change, lambda: None, cost_preimage=preimage, before_cost_effect=fence)
                     if conflict == 'after_detach':

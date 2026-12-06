@@ -7,7 +7,8 @@ import test_native_template_consumers as fixture
 
 class B3CleanupPrimitive(fixture.NativeTemplateConsumerTests):
     async def test_native_replacement_and_entity_owned_cleanup(self):
-        from homeassistant.const import __version__
+        # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
         if __version__ != '2026.12.0b3':
             self.skipTest('exact b3 native test')
         from homeassistant.core import callback

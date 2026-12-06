@@ -419,6 +419,8 @@ class NativeTemplateYAMLActivationTests(unittest.IsolatedAsyncioTestCase):
                 'bbe0f0b272f8173a5a09386752778ec758ae79f2ecf0e66ecc9d2e0fa31c15a7', '_state'),
             '2026.10.2': ('StateBinarySensorEntity',
                 'b3e86b88a258760edbdcad2a79e929ee77346888d8d7ff793f1bb97003e3c857', '_attr_is_on'),
+            '2026.10.4': ('StateBinarySensorEntity',
+                'b3e86b88a258760edbdcad2a79e929ee77346888d8d7ff793f1bb97003e3c857', '_attr_is_on'),
         }
         self.assertIn(__version__, pinned)
         class_name, source_sha, attribute = pinned[__version__]

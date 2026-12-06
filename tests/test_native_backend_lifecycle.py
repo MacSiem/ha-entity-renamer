@@ -53,7 +53,8 @@ class NativeBackendLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.public_source_sha256 = {}
         for path in sorted(source.rglob('*')):
             self.assertFalse(path.is_symlink(), 'public candidate must not contain symlinks')
-            if not path.is_file() or path.suffix not in ('.py', '.json'):
+            # www/*.js is the bundled card; setup refuses without it (frontend.py).
+            if not path.is_file() or path.suffix not in ('.py', '.json', '.js'):
                 continue
             relative = path.relative_to(source)
             target = component / relative
@@ -66,6 +67,7 @@ class NativeBackendLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('config_flow.py', self.public_source_sha256)
         self.assertIn('manifest.json', self.public_source_sha256)
         self.assertIn('translations/en.json', self.public_source_sha256)
+        self.assertIn('www/ha-entity-renamer.js', self.public_source_sha256)
         self.installed_component = component.resolve()
 
     async def _before_start(self, hass, root):

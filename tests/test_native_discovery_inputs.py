@@ -154,6 +154,8 @@ class DiscoveryFileTests(unittest.TestCase):
 
 @unittest.skipUnless(fixture_module.HAS_HA, 'native HA dependencies required')
 class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
+    # Store._async_write_data takes (path, data) on 2025.6.0 and (data) on
+    # 2026.10+; the write patches below forward *args for both.
     async def asyncSetUp(self):
         self.fixture = fixture_module.NativeBaselineTests(
             'test_actual_native_serialization_and_store_full_baseline')
@@ -234,7 +236,7 @@ class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
         store = manager._store
         manager.async_update_entity(self.fixture.other.entity_id, name='foreign change')
         self.assertIsNotNone(store._data)
-        async def fail(instance, data):
+        async def fail(instance, *args):
             if instance is store:
                 raise WriteError('injected')
         with patch.object(Store, '_async_write_data', fail):
@@ -247,11 +249,11 @@ class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
         store = self.fixture.entity._store
         entered, release = asyncio.Event(), asyncio.Event()
         original = Store._async_write_data
-        async def gated(instance, data):
+        async def gated(instance, *args):
             if instance is store:
                 entered.set()
                 await release.wait()
-            await original(instance, data)
+            await original(instance, *args)
         with patch.object(Store, '_async_write_data', gated):
             store.async_delay_save(self.fixture.entity._data_to_save, 3600)
             task = asyncio.create_task(self.observe())
@@ -282,11 +284,11 @@ class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
         store = manager._store
         original = Store._async_write_data
         calls = []
-        async def reschedule(instance, data):
+        async def reschedule(instance, *args):
             if instance is store:
                 calls.append(1)
                 store.async_delay_save(manager._data_to_save, 3600)
-            await original(instance, data)
+            await original(instance, *args)
         store.async_delay_save(manager._data_to_save, 3600)
         with patch.object(Store, '_async_write_data', reschedule):
             with self.assertRaises(subject.DiscoveryNativeWritePending):
@@ -299,11 +301,11 @@ class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
         store = manager._store
         entered, release = asyncio.Event(), asyncio.Event()
         original = Store._async_write_data
-        async def gated_write(instance, data):
+        async def gated_write(instance, *args):
             if instance is store:
                 entered.set()
                 await release.wait()
-            return await original(instance, data)
+            return await original(instance, *args)
         with patch.object(Store, '_async_write_data', gated_write), \
              patch.object(subject, '_SETTLE_INTERVAL', 0.02), \
              patch.object(subject, '_SETTLE_TIMEOUT', 2):
@@ -363,7 +365,9 @@ class DiscoveryNativeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_runtime_version_root_and_native_identity_changes_refuse(self):
         import homeassistant.const as const
-        with patch.object(const, '__version__', '2026.10.3'):
+        # Versions at or above MINIMUM resolve to the closest older qualified
+        # profile (core_profile.resolve); only a Core below MINIMUM has none.
+        with patch.object(const, '__version__', '2025.1.4'):
             with self.assertRaises(subject.DiscoveryNativeInputsError): await self.observe()
         original = self.fixture.hass.async_add_executor_job
         from homeassistant.helpers import entity_registry as er

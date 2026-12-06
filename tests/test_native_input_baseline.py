@@ -314,8 +314,8 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.config_entries import ConfigEntries, ConfigEntry
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers import entity_registry as er, device_registry as dr
-        from homeassistant.const import __version__
-        self.version = __version__
+        # Receipts carry the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        self.version = importlib.import_module(PACKAGE + '.core_profile').__version__
         self.directory = scratch()
         self.root = Path(self.directory.name).resolve()
         (self.root / '.storage').mkdir(mode=0o700)
@@ -581,7 +581,9 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(stamp.after_json)['modified_at'])
             return transition.validate_registry_transition(source, result, change,
                 version=self.version, direction=direction, native_effect_audit=audit)
-        if self.version in ('2026.12.0b2', '2026.12.0b3'):
+        # b3 qualifies an entity_id-only registry rename (native_registry_transition._SCHEMAS);
+        # b2 has no registry transition schema and is still refused.
+        if self.version == '2026.12.0b2':
             with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
                 prove(source_raw, result_raw, stamp, 'forward')
         else:
@@ -594,7 +596,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored['id'], before['id'])
         await self.entity._store.async_save(self.entity._data_to_save())
         reverse_raw = Path(self.entity._store.path).read_bytes()
-        if self.version in ('2026.12.0b2', '2026.12.0b3'):
+        if self.version == '2026.12.0b2':
             with self.assertRaisesRegex(transition.RegistryTransitionError, 'registry_transition_scope_invalid'):
                 prove(result_raw, reverse_raw, reverse, 'reverse')
         else:
@@ -636,7 +638,9 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(er.EntityRegistry, '_data_to_save', lambda self: {}):
             with self.assertRaisesRegex(baseline.NativeInputBaselineError, 'native_input_source_changed'):
                 witness.check()
-        with patch('homeassistant.const.__version__', '2026.12.0b4'):
+        # Since 5.0.0 a newer beta (b4) resolves to the b3 profile, so it is no drift;
+        # a Core below MINIMUM has no profile and must still be refused.
+        with patch('homeassistant.const.__version__', '2025.5.0'):
             with self.assertRaises(baseline.NativeInputBaselineError):
                 witness.check()
 

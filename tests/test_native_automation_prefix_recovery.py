@@ -1,5 +1,4 @@
-"""Actual Automation+Script ACK-prefix recovery through the existing Root harness."""
-import sys
+"""Interrupted ACK prefix of a controlled reload Automation+Script plan."""
 import unittest
 
 import test_native_script_prefix_recovery as script_prefix
@@ -16,7 +15,6 @@ class NativeAutomationPrefixRecoveryTests(unittest.IsolatedAsyncioTestCase):
     emit = script_prefix.NativeScriptPrefixRecoveryTests.emit
     _runtime = script_prefix.NativeScriptPrefixRecoveryTests._runtime
     module = script_prefix.NativeScriptPrefixRecoveryTests.module
-    _prefix_reverse = prefix.NativeTemplatePrefixRecoveryTests._prefix_reverse
 
     async def data(self, *, multiple):
         from homeassistant.config import async_hass_config_yaml
@@ -42,52 +40,50 @@ class NativeAutomationPrefixRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.automation_owners = (self.automation_entity.action_script, self.automation_entity.raw_config,
             self.automation_entity._trigger_config, self.automation_entity._async_detach_triggers)
         self.automation_events = []
+        self.stimulus_counts = []
         self.addCleanup(hass.bus.async_listen('prefix_automation_result',
             lambda event: self.automation_events.append(str(event.data['value']))))
         return result
 
+    _controlled_prefix_interruption = script_prefix.NativeScriptPrefixRecoveryTests._controlled_prefix_interruption
+
     async def stimulus(self, value):
         await script_prefix.NativeScriptPrefixRecoveryTests.stimulus(self, value)
         from homeassistant.helpers.entity_component import DATA_INSTANCES
+        hass = self.f.hass
         current, = self.f.hass.data[DATA_INSTANCES]['automation'].entities
         self.assertIs(current, self.automation_entity)
         for actual, retained in zip((current.action_script, current.raw_config,
                 current._trigger_config, current._async_detach_triggers), self.automation_owners, strict=True):
             self.assertIs(actual, retained)
-        self.assertEqual(self.automation_events[-2:], [str(value)] * 2)
+        # ControlledReloadComposition (7b0b365): the ORIGINAL Automation keeps
+        # its original trigger IDs until the reviewed reload, so inside an
+        # interrupted prefix only sources still at their original ID trigger.
+        present = sum(hass.states.get(entity_id) is not None for entity_id in self.prefix_ids)
+        self.stimulus_counts.append(present)
+        if present:
+            self.assertEqual(self.automation_events[-present:], [str(value)] * present)
 
-    def _assert_restored(self):
-        self.assertEqual(self.script_events, ['34', '46'])
-        self.assertEqual(self.automation_events, ['17', '17', '23', '23'])
-        self.assertEqual((self.f.root / 'prefix_scripts.yaml').read_bytes(), self.script_bytes)
-        self.assertEqual((self.f.root / 'prefix_automations.yaml').read_bytes(), self.automation_bytes)
+    def _prefix_files(self):
+        return {'prefix_scripts.yaml': self.script_bytes, 'prefix_automations.yaml': self.automation_bytes}
 
-    async def test_automation_one_of_two_acknowledged_prefix_fresh_inverse(self):
-        await self._prefix_reverse(1)
-        self._assert_restored()
+    async def _interrupted(self, count, **kwargs):
+        await self._controlled_prefix_interruption(count, **kwargs)
+        # The ORIGINAL Automation object stays installed; only sources still at
+        # their original ID trigger it while the plan is uncertain.
+        self.assertEqual(self.stimulus_counts, [2 - count] * 2)
+        # Each ACK'd registry rename removes the old state (to_state None ->
+        # ''), observed once natively by the original Automation; nothing more.
+        self.assertEqual(self.automation_events,
+                         [''] * count + ['17'] * (2 - count) + ['23'] * (2 - count))
 
-    async def test_automation_all_registry_acknowledged_before_yaml_fresh_inverse(self):
-        await self._prefix_reverse(2)
-        self._assert_restored()
+    # The former ACK-prefix fresh-inverse cases proved the retired selective
+    # Automation+Script prefix route (7b0b365); see _controlled_prefix_interruption.
+    async def test_automation_one_of_two_acknowledged_prefix_refuses_uncertain_recovery(self):
+        await self._interrupted(1)
 
-    async def test_automation_retained_prefix_controller_summary_and_fresh_inverse(self):
-        code = self.module('recovery_controller')._yaml_summary.__code__
-        summaries = []
-        tool = next(key for key in range(6) if sys.monitoring.get_tool(key) is None)
-        sys.monitoring.use_tool_id(tool, 'actual Automation prefix controller summary')
-        def returned(code_arg, offset, value):
-            if type(value) is dict:
-                summaries.append(value)
-        try:
-            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, returned)
-            sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_RETURN)
-            await self._prefix_reverse(1, controller=True, retained=True)
-            self._assert_restored()
-            self.assertEqual(len(summaries), 2)
-            self.assertTrue(all(summary['dependent_changes'] == {
-                'automation': [self.automation_entity.entity_id], 'script': [self.script_entity.entity_id]}
-                for summary in summaries))
-        finally:
-            sys.monitoring.set_local_events(tool, code, 0)
-            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, None)
-            sys.monitoring.free_tool_id(tool)
+    async def test_automation_all_registry_acknowledged_before_yaml_refuses_uncertain_recovery(self):
+        await self._interrupted(2)
+
+    async def test_automation_retained_prefix_review_retention_preserves_uncertain_evidence(self):
+        await self._interrupted(1, retained=True)

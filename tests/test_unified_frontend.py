@@ -86,9 +86,10 @@ class RuntimeAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ws.async_register=lambda h:calls.append('websocket')
         modules={errors.__name__:errors,journal.__name__:journal,prepared.__name__:prepared,retention.__name__:retention,ws.__name__:ws,frontend.__name__:frontend}
         h=types.SimpleNamespace(data={});one=types.SimpleNamespace(entry_id='one');two=types.SimpleNamespace(entry_id='two')
-        with patch.dict(sys.modules,modules):
+        # Repairs-issue sync (5.0.0) needs a live issue registry; this test covers admission only.
+        with patch.dict(sys.modules,modules),patch('custom_components.ha_entity_renamer._sync_core_issue',lambda h:calls.append('core_issue')):
             a=asyncio.create_task(async_setup_entry(h,one));await started.wait()
             b=asyncio.create_task(async_setup_entry(h,two));await asyncio.sleep(0);release.set()
             self.assertTrue(await a)
             with self.assertRaises(NotReady):await b
-        self.assertEqual(h.data[DATA_RUNTIME].entry_id,'one');self.assertTrue(h.data[DATA_WEBSOCKETS]);self.assertEqual(calls.count('websocket'),1);self.assertEqual(calls.count('frontend'),1)
+        self.assertEqual(h.data[DATA_RUNTIME].entry_id,'one');self.assertTrue(h.data[DATA_WEBSOCKETS]);self.assertEqual(calls.count('websocket'),1);self.assertEqual(calls.count('frontend'),1);self.assertEqual(calls.count('core_issue'),1)

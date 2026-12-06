@@ -498,9 +498,43 @@ class NativeOwnIDInventoryTests(unittest.IsolatedAsyncioTestCase):
         await hass.services.async_call('script', 'reload', {}, blocking=True, context=Context())
         await hass.async_block_till_done()
         original = hass.services._services['script']['own_worker']
-        with self.assertRaises(self.module('transaction').Refused):
-            self.module('native_own_id_inventory').NativeOwnIDInventory.capture(
-                hass, {'script.own_worker': 'script.own_worker_next'})
+        Inventory = self.module('native_own_id_inventory').NativeOwnIDInventory
+        # Default-name moves are bound explicitly (a10c0d1): the Script key,
+        # Script.name, __attr_name, cached name and registry original_name must
+        # all equal the key, and the review re-verifies them.
+        inventory = Inventory.capture(hass, {'script.own_worker': 'script.own_worker_next'})
+        self.assertTrue(inventory.default_name)
+        inventory.check()
+        self.assertIs(hass.services._services['script']['own_worker'], original)
+        self.assertFalse(hass.services.has_service('script', 'own_worker_next'))
+        # A foreign registry original_name breaks the derived-name binding
+        # where it persists (2025.6.0). On 2026.10+ the ScriptEntity rewrites
+        # original_name from its key inside the registry-updated callback
+        # (helpers/entity.py registry-entry sync), so the drift cannot persist
+        # and the binding stays admitted.
+        from homeassistant.helpers import entity_registry as er
+        from homeassistant.helpers.entity_component import DATA_INSTANCES
+        registry = er.async_get(hass)
+        registry.async_update_entity('script.own_worker', original_name='Foreign worker')
+        await hass.async_block_till_done()
+        if registry.async_get('script.own_worker').original_name == 'Foreign worker':
+            with self.assertRaisesRegex(self.module('transaction').Refused,
+                                        '^own_id_script_default_name_unqualified$'):
+                Inventory.capture(hass, {'script.own_worker': 'script.own_worker_next'})
+            registry.async_update_entity('script.own_worker', original_name='own_worker')
+            await hass.async_block_till_done()
+        self.assertEqual(registry.async_get('script.own_worker').original_name, 'own_worker')
+        self.assertTrue(Inventory.capture(hass, {'script.own_worker': 'script.own_worker_next'}).default_name)
+        # A drifted native Script.name breaks the binding on every Core.
+        entity, = [item for item in hass.data[DATA_INSTANCES]['script'].entities
+                   if item.entity_id == 'script.own_worker']
+        entity.script.name = 'Foreign worker'
+        try:
+            with self.assertRaisesRegex(self.module('transaction').Refused,
+                                        '^own_id_script_default_name_unqualified$'):
+                Inventory.capture(hass, {'script.own_worker': 'script.own_worker_next'})
+        finally:
+            entity.script.name = 'own_worker'
         self.assertIs(hass.services._services['script']['own_worker'], original)
         self.assertFalse(hass.services.has_service('script', 'own_worker_next'))
 
@@ -519,10 +553,9 @@ class NativeOwnIDInventoryTests(unittest.IsolatedAsyncioTestCase):
         before = dict(after, entity_id='script.own_worker_alias')
         change = native.PreparedRegistryChange('entity', actual.id, json.dumps(before), json.dumps(after))
         Inventory = self.module('native_own_id_inventory').NativeOwnIDInventory
-        # Without the retained original, this direction could be a true
-        # service key move and must continue to refuse the default-name shape.
-        with self.assertRaises(self.module('transaction').Refused):
-            Inventory.capture(hass, {'script.own_worker': 'script.own_worker_alias'})
+        # Without the retained original this direction is a true service key
+        # move; the default-name shape is admitted as an explicitly bound move.
+        self.assertTrue(Inventory.capture(hass, {'script.own_worker': 'script.own_worker_alias'}).default_name)
         inventory = Inventory.capture(hass, {'script.own_worker': 'script.own_worker_alias'},
                                       stable_change=change)
         self.assertTrue(inventory.stable_service)

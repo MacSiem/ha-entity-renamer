@@ -60,6 +60,7 @@ class SelectiveYAMLCodecTests(unittest.TestCase):
         old_identity = asdict(change)
         old_identity['receipt'].pop('runtime_expected')
         old_identity['receipt'].pop('checker_repairs_snapshot')
+        old_identity['receipt'].pop('source_links')  # None: dropped like the other legacy fields
         self.assertEqual(change.identity, 'yaml:' + legacy.module._digest(old_identity))
         # Durable envelope created before runtime_expected must still decode.
         encoded['data']['receipt'].pop('runtime_expected')
@@ -69,6 +70,7 @@ class SelectiveYAMLCodecTests(unittest.TestCase):
         old = self.change()
         old_payload = asdict(old)
         old_payload['receipt'].pop('checker_repairs_snapshot')
+        old_payload['receipt'].pop('source_links')  # None: dropped like the other legacy fields
         self.assertEqual(old.identity, 'template_state_yaml:' + legacy.module._digest(old_payload))
         encoded_old = legacy.prepared.encode_change(old)
         encoded_old['data']['receipt'].pop('checker_repairs_snapshot')

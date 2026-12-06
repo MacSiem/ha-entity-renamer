@@ -39,6 +39,8 @@ assert len(mounts) == 1 and '/ha-tools-v4-20261016/renamer222-' in mounts[0]
 paths = list((ROOT/'custom_components/ha_entity_renamer').glob('*.py'))
 # Preserve genuine public translations for native config-flow bootstrap too.
 paths += list((ROOT/'custom_components/ha_entity_renamer').rglob('*.json'))
+# The bundled card is required by integration setup (frontend.py).
+paths += list((ROOT/'custom_components/ha_entity_renamer/www').glob('*.js'))
 paths += list((ROOT/'tests').glob('test*.py'))
 paths += [ROOT/'tests/native_template_composition_scenario.py',
           ROOT/'tests/native_script_wait_witness.py']

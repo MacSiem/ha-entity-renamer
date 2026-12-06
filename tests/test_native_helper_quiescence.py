@@ -22,7 +22,6 @@ class NativeHelperQuiescenceTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant import loader
         from homeassistant.bootstrap import async_load_base_functionality
         from homeassistant.config_entries import ConfigEntries
-        from homeassistant.const import __version__
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers import entity_registry as er, device_registry as dr
         directory = fixtures.scratch()
@@ -42,7 +41,9 @@ class NativeHelperQuiescenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(await async_load_base_functionality(hass), False)
         await self._before_start(hass, root)
         await hass.async_start()
-        self.f = SimpleNamespace(hass=hass, root=root, version=__version__,
+        # Receipts carry the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        version = importlib.import_module(fixtures.PACKAGE + '.core_profile').__version__
+        self.f = SimpleNamespace(hass=hass, root=root, version=version,
             entity=er.async_get(hass), device=dr.async_get(hass))
         self.f.managers = (self.f.entity, self.f.device, hass.config_entries)
         self.modules = {name: importlib.import_module(fixtures.PACKAGE + '.' + name)
@@ -114,9 +115,16 @@ class NativeHelperQuiescenceTests(unittest.IsolatedAsyncioTestCase):
             transition.prepared_helper_digest(change),
             json.loads(stamp.before_json)['modified_at'],
             json.loads(stamp.after_json)['modified_at'])
-        transition.validate_config_transition(source[key], result[key], change,
+        validate = lambda: transition.validate_config_transition(source[key], result[key], change,
             version=self.f.version, direction=direction,
             native_effect_audit=audit, native_mutation=stamp)
+        if self.f.version == '2026.12.0b3':
+            # The b3 profile (also 2026.12.0) has no helper config-entry transition
+            # schema: helper renames are refused, so the proof must refuse too.
+            with self.assertRaisesRegex(transition.ConfigTransitionError, 'config_transition_scope_invalid'):
+                validate()
+        else:
+            validate()
         for other in ('core.entity_registry', 'core.device_registry'):
             self.assertEqual(source[other], result[other])
 

@@ -14,7 +14,9 @@ class RegistryWiringTests(unittest.TestCase):
         plan = Plan('plan', ('registry',), ('registry',), (step,), 'covered', ('registry',))
         return SimpleNamespace(preparations=SimpleNamespace(plans={}), operation_id='operation',
                                plan=plan, hass=object(), receipt=object(), mapping={'sensor.old':'sensor.new'},
-                               _scope=lambda: None)
+                               _scope=lambda: None,
+                               # A controlled (Powercalc) scope needs an external source proof.
+                               composition=SimpleNamespace(external_source_proof=()))
 
     def test_plain_registry_unchanged_without_utility(self):
         root, registry = self.make_root(), object()

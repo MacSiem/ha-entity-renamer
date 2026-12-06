@@ -72,71 +72,158 @@ class NativeAutomationDurationPrefixRootTests(unittest.IsolatedAsyncioTestCase):
         return await self.f.hass.async_add_executor_job(
             self.module('native_automation_duration_binding').NativeAutomationDurationCapability, self.f.hass, native)
 
-    async def test_literal_config_without_pending_forward_inverse_then_native_expiry(self):
-        await self._duration_case(mode='configured')
+    async def _controlled_reload_refusal_case(self, *, for_yaml, pending,
+                                              filters='    from: "16"\n    to: "17"\n', seconds):
+        """Current 5.0.0 contract for a duration-bearing affected Automation.
 
-    async def test_pending_neutral_same_handle_deadline_context_forward_fresh_inverse_and_control(self):
-        await self._duration_case(mode='pending')
+        Since 7b0b365 every plan that changes an Automation/Script takes the
+        controlled reload route (ControlledReloadComposition: reload after an
+        explicit warning, allow_running). Its strict native runtime projection
+        does not cover state triggers with ``for`` (native_state_duration_not_
+        covered), so review and forward refuse before any effect. The retired
+        selective duration transport is no longer reachable for new plans.
+        Readback: no registry/source API, same Automation/Script objects, same
+        YAML, no journal/review, and a genuine pending timer expires once with
+        its original trigger.
+        """
+        from homeassistant.core import Context
+        from homeassistant.helpers.entity_component import DATA_INSTANCES
+        from homeassistant.helpers import issue_registry as ir
+        runtime, mapping, uuids, _, original = await self.data()
+        hass, root = self.f.hass, self.f.root
+        old, new = next(iter(mapping.items()))
+        for_yaml = for_yaml.replace('<OLD>', old)  # source-bearing durations
+        path = root / 'mixed_automations.yaml'
+        path.write_text(
+            '- id: mixed_source\n  alias: Controlled reload duration source\n  initial_state: true\n'
+            '  triggers:\n  - trigger: state\n    entity_id: ' + old + '\n' + filters + for_yaml +
+            '  actions:\n  - event: duration_source_result\n    event_data:\n'
+            '      bound: "{{ trigger.entity_id }}"\n'
+            '      current: "{{ trigger.to_state.state }}"\n'
+            '      seconds: "{{ trigger.for.total_seconds() }}"\n'
+            '  - action: script.mixed_source\n')
+        (root / 'mixed_scripts.yaml').write_text(
+            'mixed_source:\n  variables:\n    source: ' + old + '\n  sequence:\n'
+            '  - event: duration_script_result\n    event_data:\n      value: "{{ states(source) }}"\n')
+        for domain in ('script', 'automation'):
+            await hass.services.async_call(domain, 'reload', {}, blocking=True, context=Context())
+        await hass.async_block_till_done()
+        # Flush the genuine pending repairs Store, as _duration_case does.
+        issues = ir.async_get(hass)
+        store = issues._store
+        if any(value is not None for value in
+               (store._data, store._delay_handle, store._unsub_final_write_listener)):
+            await store.async_save(issues._data_to_save())
+        await hass.async_block_till_done()
+        await self._flush_documents()
+        for name in ('mixed_automations.yaml', 'mixed_scripts.yaml'):
+            original[name] = (root / name).read_bytes()
+        source = next(e for e in hass.data[DATA_INSTANCES]['automation'].entities
+                      if e.unique_id == 'mixed_source')
+        script_entity = next(e for e in hass.data[DATA_INSTANCES]['script'].entities
+                             if e.unique_id == 'mixed_source')
+        owners = (source.action_script, source._trigger_config, source._async_detach_triggers,
+                  script_entity.script)
+        actions, scripts = [], []
+        for name, events in (('duration_source_result', actions), ('duration_script_result', scripts)):
+            self.addCleanup(hass.bus.async_listen(name, events.append))
+        await self.stimulus(16 if pending else 15)
+        await self.stimulus(17)
+        await hass.async_block_till_done()
+        physical = hass.states.get(old)
+        cap = await self._capability()
+        saved = tuple(p for p in cap.pending(cap.capture(source))[0] if p['key'] == old)
+        self.assertEqual(len(saved), 1 if pending else 0)
+        image = (saved[0]['handle'], saved[0]['handle'].when(), saved[0]['handle']._context) if pending else None
+        bind_code = self.module('mixed_yaml_runtime').MixedYAMLConsumers.bind_sources.__code__
+        handoff_code = self.module('native_source_handoff').NativeSourceHandoff.mutate.__code__
+        registry_code = self.module('native_registry').NativeRegistryIO.mutate.__code__
+        routes, effects = [], []
+        tool = next(k for k in range(6) if sys.monitoring.get_tool(k) is None)
+        sys.monitoring.use_tool_id(tool, 'controlled reload duration refusal route')
+        def start(code, offset):
+            actor = sys._getframe(1).f_locals.get('self')
+            if getattr(actor, 'hass', None) is not hass:
+                return
+            if code is bind_code:
+                routes.append(getattr(actor, 'allow_controlled_reload', None))
+            else:
+                effects.append(code.co_qualname)
+        async def refresh():
+            self.assertTrue(runtime.operation_lock.locked())
+        refusals = []
+        try:
+            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, start)
+            for code in (bind_code, handoff_code, registry_code):
+                sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_START)
+            with mixed.native_diagnostics(self.module):
+                for attempt in ('review', 'forward'):
+                    with self.assertRaises(self.module('transaction').Refused) as caught:
+                        if attempt == 'review':
+                            await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
+                                guard=lambda: None, refresh=refresh)
+                        else:
+                            await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
+                    refusals.append(str(caught.exception))
+        finally:
+            for code in (bind_code, handoff_code, registry_code):
+                sys.monitoring.set_local_events(tool, code, 0)
+            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
+            sys.monitoring.free_tool_id(tool)
+        # Both attempts take the controlled reload route and refuse at its
+        # strict Automation runtime qualification, before any effect.
+        self.assertEqual(routes, [True, True])
+        self.assertEqual(refusals, ['template_forward_automation_runtime_unqualified'] * 2)
+        self.assertEqual(effects, [], 'No registry/source mutation API')
+        self.assertFalse(runtime.reviews)
+        self.assertFalse(await runtime.journal.active())
+        self.assertFalse(runtime.operation_lock.locked())
+        self.assertIs(hass.states.get(old), physical)
+        self.assertIsNone(hass.states.get(new))
+        self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
+        self.assertIsNone(self.f.entity.async_get(new))
+        for name, content in original.items():
+            self.assertEqual((root / name).read_bytes(), content)
+        current = next(e for e in hass.data[DATA_INSTANCES]['automation'].entities
+                       if e.unique_id == 'mixed_source')
+        self.assertIs(current, source)
+        self.assertEqual((source.action_script, source._trigger_config, source._async_detach_triggers,
+                          script_entity.script), owners)
+        self.assertEqual((actions, scripts), ([], []))
+        if not pending:
+            return
+        handle = saved[0]['handle']
+        self.assertEqual((handle, handle.when(), handle._context), image)
+        self.assertFalse(handle.cancelled())
+        # One genuine natural expiry of the untouched native pending timer.
+        await asyncio.sleep(max(0, handle.when() - hass.loop.time()) + 0.05)
+        await hass.async_block_till_done()
+        self.assertEqual((len(actions), len(scripts)), (1, 1))
+        self.assertEqual(str(actions[0].data['bound']), old)
+        self.assertEqual(str(actions[0].data['current']), '17')
+        self.assertEqual(float(actions[0].data['seconds']), seconds)
+        self.assertEqual(str(scripts[0].data['value']), '17')
+        self.assertEqual(cap.pending(cap.capture(source))[0], ())
 
-    async def test_genuine_new_id_change_cancels_native_pending_and_fresh_inverse_keeps_terminal(self):
-        await self._duration_case(mode='cancel')
+    async def test_literal_duration_controlled_reload_refuses_before_effect(self):
+        await self._controlled_reload_refusal_case(
+            for_yaml='    for: {seconds: 40}\n', pending=False, seconds=40)
 
-    async def test_genuine_17_to_29_own_duration_crosses_fresh_inverse_and_expires_once(self):
-        await self._duration_case(mode='meaningful')
+    async def test_literal_pending_duration_controlled_reload_refuses_and_native_timer_expires_once(self):
+        await self._controlled_reload_refusal_case(
+            for_yaml='    for: {seconds: 40}\n', pending=True, seconds=40)
 
-    async def test_meaningful_pair_cancels_old_native_pending_and_starts_one_own_duration(self):
-        await self._duration_case(mode='replace')
-
-    async def test_queued_foreign_native_event_cancels_new_own_duration_once(self):
-        await self._duration_case(mode='foreign')
-
-    async def test_from_only_pending_keeps_native_predicate_and_history(self):
-        await self._duration_case(mode='from_only')
-
-    async def test_attribute_pending_preserves_native_handle_and_authentic_states(self):
-        await self._duration_case(mode='attribute')
-
-    async def test_pre_effect_authorization_loss_restores_only_own_duration_transport(self):
-        await self._duration_case(mode='rollback')
-
+    # Retired selective duration route (7b0b365): the cases that proved the
+    # AutomationTemplateState duration transport kept a native pending timer,
+    # own timer or partial write across forward/inverse are deleted. New plans
+    # take ControlledReloadComposition and refuse duration-bearing Automations
+    # before any effect (_controlled_reload_refusal_case). _duration_case stays
+    # for the still-valid pre-effect refusals below.
     async def test_foreign_cancel_route_is_refused_before_effect_without_cleaning_it(self):
         await self._duration_case(mode='foreign_route')
 
     async def test_native_match_all_overwrite_orphan_refuses_before_effect_and_is_preserved(self):
         await self._duration_case(mode='orphan')
-
-    async def test_foreign_native_main_and_existing_cancel_share_one_dispatch(self):
-        await self._duration_case(mode='transient')
-
-    async def test_multi_id_pair_preserves_other_pending_and_rejects_retired_binding_drift(self):
-        await self._duration_case(mode='multi')
-
-    async def test_multi_id_queued_foreign_event_preserves_other_pending(self):
-        await self._duration_case(mode='multi_foreign')
-
-    async def test_partial_duration_keys_write_restores_before_native_api(self):
-        await self._duration_case(mode='partial_keys')
-
-    async def test_partial_duration_map_clear_restores_before_native_api(self):
-        await self._duration_case(mode='partial_map')
-
-    async def test_partial_duration_wrapper_registration_restores_before_native_api(self):
-        await self._duration_case(mode='partial_wrapper')
-
-    async def test_partial_retained_foreign_route_conflict_is_preserved_before_any_cleanup(self):
-        await self._duration_case(mode='partial_foreign')
-
-    async def test_partial_retained_two_routes_restore_shared_native_callback_lists(self):
-        await self._duration_case(mode='partial_multi')
-
-    async def test_partial_retained_unstarted_route_preserves_owned_config_projection(self):
-        await self._duration_case(mode='partial_unstarted')
-
-    async def test_native_pending_expiry_during_active_root_keeps_one_action_and_fresh_inverse(self):
-        await self._duration_case(mode='active_expiry')
-
-    async def test_native_pending_context_drift_cannot_acknowledge_active_expiry(self):
-        await self._duration_case(mode='history_context')
 
     async def _duration_case(self, *, mode):
         from homeassistant.core import Context

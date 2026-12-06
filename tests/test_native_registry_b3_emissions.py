@@ -11,7 +11,8 @@ import test_native_template_consumers as fixture
 
 class B3RegistryEmissions(fixture.NativeTemplateConsumerTests):
     async def test_native_forward_inverse_persisted_and_scope(self):
-        from homeassistant.const import __version__
+        # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
         from homeassistant.core import callback
         if __version__ != '2026.12.0b3':
             self.skipTest('exact b3 only')
@@ -28,7 +29,9 @@ class B3RegistryEmissions(fixture.NativeTemplateConsumerTests):
         after = dict(before, entity_id=new)
         change = native.PreparedRegistryChange('entity', row.id, json.dumps(before), json.dumps(after))
         guard = lambda: None
-        with patch('homeassistant.const.__version__', '2026.12.0b4'):
+        # Since 5.0.0 a newer beta (b4) resolves to the b3 profile; a Core below
+        # MINIMUM has no profile and must still be refused.
+        with patch('homeassistant.const.__version__', '2025.5.0'):
             with self.assertRaisesRegex(classifier.NativeRenameEmissionError, 'runtime_unavailable'):
                 await classifier.NativeRenameEmissions.prepare(io, change, after, guard=guard)
         invalid = native.PreparedRegistryChange('entity', row.id, json.dumps(before),

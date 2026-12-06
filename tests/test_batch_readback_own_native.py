@@ -62,7 +62,11 @@ class NativeOwnIDReadbackTest(unittest.IsolatedAsyncioTestCase):
         registry = '.storage/core.entity_registry'
         changes = [RowChange(registry, uuid, 'unique_id', 'mixed_source', 'own_readback_target'),
                    RowChange(registry, uuid, 'previous_unique_id', None, 'mixed_source', 'own_readback_target'),
-                   RowChange(registry, uuid, 'suggested_object_id', 'mixed_source', 'own_readback_target'),
+                   *([RowChange(registry, uuid, 'suggested_object_id', 'mixed_source', 'own_readback_target')]
+                     # Only the 2026.10 profile pins Core's private writer for the
+                     # key-derived suggested ID; elsewhere the plan keeps it, as
+                     # Core's public unique-ID update does.
+                     if __import__('homeassistant.const', fromlist=['__version__']).__version__ in ('2026.10.2', '2026.10.4') else []),
                    RowChange(registry, uuid, 'original_name', 'mixed_source', 'own_readback_target'),
                    RowChange(registry, uuid, 'name', None, 'mixed_source')]
         edits = [Edit('mixed_scripts.yaml', b'mixed_source:', b'own_readback_target:', 1)]

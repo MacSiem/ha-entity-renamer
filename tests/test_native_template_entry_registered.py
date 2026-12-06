@@ -68,7 +68,10 @@ class RegisteredEntryTests(unittest.IsolatedAsyncioTestCase):
                 self.module('recorder_guard').NativeRecorderGuard(hass)).verify(composition.source_history))
             inspected = await self._request(ws, 3, 'recovery/inspect', **binding)
             self.assertEqual(inspected['result']['state'], 'applied')
-            self.assertEqual(inspected['result']['frozen_review']['dependencies'], review['dependencies'])
+            # Coverage belongs to the Review moment; the frozen scope omits it.
+            reviewed = {k: v for k, v in review['dependencies'].items() if k != 'coverage'}
+            self.assertNotIn('coverage', inspected['result']['frozen_review']['dependencies'])
+            self.assertEqual(inspected['result']['frozen_review']['dependencies'], reviewed)
             restored = await self._request(ws, 4, 'recovery/restore', **binding)
             self.assertEqual(restored['result']['state'], 'rolled_back')
             verified = await self._request(ws, 5, 'recovery/inspect', **binding)

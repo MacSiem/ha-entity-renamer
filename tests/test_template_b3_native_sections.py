@@ -4,12 +4,15 @@ from unittest.mock import AsyncMock, patch
 
 import test_native_template_state_source_profile as profile
 
+# 2026.12.0 runs on the 2026.12.0b3 profile (core_profile.ALIASES).
+B3_PROFILE = ('2026.12.0b3', '2026.12.0')
+
 
 @unittest.skipUnless(profile.fixture.fixtures.HAS_HA, 'requires actual Home Assistant')
 class NativeTemplateSectionsTests(profile.NativeTemplateStateSourceProfileTests):
     async def test_native_loader_preserves_complete_sections(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1', '2026.12.0b3'):
+        if __version__ not in ('2026.11.1',) + B3_PROFILE:
             self.skipTest('outside targeted native profiles')
         checked = await self.checked('''- sensor:
   - unique_id: total
@@ -24,7 +27,7 @@ class NativeTemplateSectionsTests(profile.NativeTemplateStateSourceProfileTests)
         from homeassistant.const import __version__
         from homeassistant.config import async_hass_config_yaml, async_process_component_and_handle_errors
         from homeassistant.loader import async_get_integration
-        if __version__ != '2026.12.0b3':
+        if __version__ not in B3_PROFILE:
             self.skipTest('b3 native partial validation')
         (self.f.root / 'configuration.yaml').write_text('template: !include template.yaml\n')
         (self.f.root / 'template.yaml').write_text('''- sensor:
@@ -60,5 +63,7 @@ class NativeTemplateSectionsTests(profile.NativeTemplateStateSourceProfileTests)
             self.assertEqual((await worker.check('before', 'after', **dict(options, native_helpers=(1,))))['status'], 'unsupported_runtime')
             self.assertEqual((await worker.check('before', 'after', **dict(options, registry_only_template=True)))['status'], 'unsupported_runtime')
             self.assertEqual(async_check.await_count, 1)
-        with patch('homeassistant.const.__version__', '2026.12.0b4'):
+        # Since 5.0.0 a newer beta (b4) resolves to the b3 profile; a Core below
+        # MINIMUM has no profile and must still be refused.
+        with patch('homeassistant.const.__version__', '2025.5.0'):
             self.assertEqual((await worker.check('before', 'after', **options))['status'], 'unsupported_runtime')

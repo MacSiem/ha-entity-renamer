@@ -103,6 +103,7 @@ class IssuedLedgerRearmPeer(unittest.IsolatedAsyncioTestCase):
         )
         self.owner.timer_action_code = clock._OperandTimerAction.__call__.__code__
         self.owner._issued_timers = {}
+        self.owner._issued_source_observers, self.owner._retired_source_observers = {}, set()
         self.owner.timer_proofs = []
         self.row = types.SimpleNamespace(
             handle=None, issued_handle=None, job=None, action=None,

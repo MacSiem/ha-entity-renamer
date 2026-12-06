@@ -54,10 +54,16 @@ class NativeConfigTransitionTests(unittest.IsolatedAsyncioTestCase):
                 transition.prepared_helper_digest(change),
                 json.loads(stamp.before_json)['modified_at'],
                 json.loads(stamp.after_json)['modified_at'])
-            evidence = transition.validate_config_transition(source, result, change,
+            validate = lambda: transition.validate_config_transition(source, result, change,
                 version=f.version, direction=direction, native_effect_audit=audit,
                 native_mutation=stamp)
-            self.assertEqual(evidence.entry_id, entry.entry_id)
+            if f.version == '2026.12.0b3':
+                # The b3 profile (also 2026.12.0) has no helper config-entry transition
+                # schema: helper renames are refused, so the proof must refuse too.
+                with self.assertRaisesRegex(transition.ConfigTransitionError, 'config_transition_scope_invalid'):
+                    validate()
+            else:
+                self.assertEqual(validate().entry_id, entry.entry_id)
             self.assertEqual(observed.original_receipt_json, captured.receipt_json)
             self.assertEqual([row['entry_id'] for row in json.loads(result)['data']['entries']],
                              [row['entry_id'] for row in source_original['data']['entries']])

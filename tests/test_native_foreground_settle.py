@@ -21,6 +21,9 @@ import test_receipted_helper_native as receipted
 _PINS = {
     '2026.10.2': ('1fe2fcfb91fbb6edfb4450dad3ae5ebc4e325664770fedbd607d103d91ce4f19',
                  '221e2672e9a8f0ec12fa62edbfdc2ef6d986331855797615c81ecbe99f8840db'),
+    # 2026.10.4 is its own qualified profile with the same pinned sources.
+    '2026.10.4': ('1fe2fcfb91fbb6edfb4450dad3ae5ebc4e325664770fedbd607d103d91ce4f19',
+                 '221e2672e9a8f0ec12fa62edbfdc2ef6d986331855797615c81ecbe99f8840db'),
     '2025.6.0': ('1b4eee1e4fb701669a4ed941f32bb36a977ce446dfa2c8d1ffb0beadc5a031a2',
                  '306340f94f1387bd6b73162cbc2c37ae1c095025d34b318fcf10b8b6c40dcffb'),
 }

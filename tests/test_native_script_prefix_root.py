@@ -1,8 +1,15 @@
-"""Actual whole Root Script prefix/config/actions/fresh inverse qualification."""
+"""Actual whole Root Script config/actions/fresh inverse qualification.
+
+Since 7b0b365 a plan that changes a Script uses ControlledReloadComposition:
+the changed Script is reloaded after the explicit review warning instead of
+the retired selective ScriptTemplateState prefix route, which kept the same
+native Script objects. These cases assert the controlled reload contract.
+"""
 import sys
 import unittest
 
 import test_native_template_mixed_yaml_server as mixed
+import test_native_script_unrelated_wait as waits
 
 
 @unittest.skipUnless(mixed.server.activation.fixture.fixtures.HAS_HA, 'actual pinned HA required')
@@ -18,7 +25,7 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
     stimulus = mixed.NativeTemplateMixedYAMLServerTests.stimulus
     data = mixed.NativeTemplateMixedYAMLServerTests.data
 
-    async def test_script_prefix_nested_actions_full_forward_and_fresh_inverse(self):
+    async def test_script_nested_actions_controlled_reload_forward_and_fresh_inverse(self):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         runtime, mapping, uuids, _, original = await self.data(with_automation=False)
@@ -50,22 +57,24 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
         await self._flush_documents()
         history = self.module('history_guard').NativeHistoryGuard(self.module('recorder_guard').NativeRecorderGuard(hass))
         before_history = await history.capture(mapping)
-        def identities():
-            self.assertIs(next(iter(hass.data[DATA_INSTANCES]['script'].entities)), entity)
-            self.assertIs(entity.script, script)
-            self.assertIs(entity.raw_config, raw)
-            self.assertIs(script.variables, variables)
-            self.assertIs(hass.services._services['script']['mixed_source'], service)
+        def reloaded():
+            # The reviewed reload replaces the changed Script's native objects;
+            # the logical Script, its service and the producer remain.
+            current, = hass.data[DATA_INSTANCES]['script'].entities
+            self.assertEqual(current.unique_id, 'mixed_source')
+            self.assertIsNot(current.script, script)
+            self.assertIsNot(hass.services._services['script']['mixed_source'], service)
             self.assertIs(self.producer, source)
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
         with mixed.native_diagnostics(self.module):
             result = await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
             self.assertEqual(result['state'], 'applied')
-            identities()
+            reloaded()
             record = await runtime.journal.load(result['operation_id'])
+            self.assertEqual(record.status, 'applied')
             baseline, composition = runtime.preparations.resolve_composition(record.plan.native_inputs)
-            self.assertIs(type(composition), self.module('native_script_program_composition').ScriptTemplateStateComposition)
+            self.assertIs(type(composition), self.module('native_template_state_composition').ControlledReloadComposition)
             original_ref, receipt_bytes = record.plan.native_inputs, baseline.receipt_json
             self.assertIs(composition.migration_ready, False)
             for previous, proposed in mapping.items():
@@ -73,16 +82,14 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.f.entity.async_get(proposed).id, uuids[previous])
                 self.assertEqual(source.entity_id, proposed)
             self.assertEqual(events, ['17'], 'rename must not execute any Script action')
-            self.assertFalse(script._if_data, 'only idle native caches should be invalidated')
             await self.stimulus(13)
             await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
             await hass.async_block_till_done()
             self.assertEqual(events, ['17', '13'])
-            self.assertTrue(script._if_data)
             reverse = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
                 guard=lambda: None, refresh=refresh)
             self.assertEqual(reverse['state'], 'rolled_back')
-            identities()
+            reloaded()
             reopened, restored = runtime.preparations.resolve_composition(record.plan.native_inputs)
             self.assertEqual((record.plan.native_inputs, reopened.receipt_json, restored),
                              (original_ref, receipt_bytes, composition))
@@ -93,14 +100,14 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
             await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
             await hass.async_block_till_done()
             self.assertEqual(events, ['17', '13', '23'])
-            identities()
+            reloaded()
             self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
             self.assertEqual(source.entity_id, old)
             self.assertTrue(await history.verify(before_history))
             self.assertTrue(await history.verify(composition.consumer_history))
             self.assertFalse(runtime.operation_lock.locked())
 
-    async def test_script_prefix_source_guard_refusal_restores_both_programs(self):
+    async def test_script_authorization_loss_after_intent_refuses_before_effect(self):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         from homeassistant.helpers.entity_platform import async_get_platforms
@@ -121,27 +128,29 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
                           for entity in platform.entities.values())
         trackers = tuple(entity._template_result_info for entity in templates)
         await self._flush_documents()
-        source_type = self.module('native_source_handoff').NativeSourceHandoff
+        # The controlled reload route has no selective source handoff; revoke
+        # authorization at the first durable intent, before any native effect.
+        coordinator = self.module('transaction').Coordinator
         io_type = self.module('native_registry').NativeRegistryIO
-        codes = source_type.mutate.__code__, io_type.mutate.__code__
+        codes = coordinator._phase.__code__, io_type.mutate.__code__
         sources, attempts, revoked = [], [], False
         def guard():
             if revoked:
-                raise PermissionError('actual Script root final source authorization revoked')
+                raise PermissionError('actual Script root final authorization revoked after intent')
         async def refresh():
             guard()
         tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
-        sys.monitoring.use_tool_id(tool, 'Script root pre-API source refusal')
+        sys.monitoring.use_tool_id(tool, 'Script root pre-API authorization refusal')
         def started(code, offset):
             nonlocal revoked
-            actor = sys._getframe(1).f_locals.get('self')
-            if actor.hass is not hass:
-                return
+            local = sys._getframe(1).f_locals
             if code is codes[0]:
-                sources.append(actor)
-                revoked = True
-            else:
-                attempts.append(actor)
+                if local.get('phase') == 'intent' and not revoked:
+                    sources.append(local['record'])
+                    revoked = True
+                return
+            if local.get('self').hass is hass:
+                attempts.append(local['self'])
         try:
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, started)
             for code in codes:
@@ -150,7 +159,8 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises((PermissionError, self.module('transaction').Refused)):
                 await runtime.native_forward(hass, mapping, guard=guard, refresh=refresh)
             self.assertEqual(len(sources), 1)
-            self.assertFalse(sources[0].attempted)
+            _, composition = runtime.preparations.resolve_composition(sources[0].plan.native_inputs)
+            self.assertIs(type(composition), self.module('native_template_state_composition').ControlledReloadComposition)
             self.assertEqual(attempts, [])
             self.assertEqual(events, ['17'])
             self.assertEqual((graph(entity.raw_config), graph(script.sequence), graph(script.variables)), before_graph)
@@ -178,7 +188,7 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
             sys.monitoring.free_tool_id(tool)
 
-    async def test_script_prefix_two_sources_full_forward_and_fresh_inverse(self):
+    async def test_script_two_sources_controlled_reload_forward_and_fresh_inverse(self):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         from homeassistant.helpers.entity_platform import async_get_platforms
@@ -217,48 +227,47 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(hass.bus.async_listen('mixed_yaml_script_result',
             lambda event: events.append(str(event.data['value']))))
         await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
+        await hass.async_block_till_done()
         self.assertEqual(events, ['24'])
         entity = next(iter(hass.data[DATA_INSTANCES]['script'].entities))
         script, service = entity.script, hass.services._services['script']['mixed_source']
         history = self.module('history_guard').NativeHistoryGuard(self.module('recorder_guard').NativeRecorderGuard(hass))
         before_history = await history.capture(mapping)
-        phase_type = self.module('native_script_prefix_phase').NativeScriptPrefixPhase
-        code, prefixes = phase_type.accepted.__code__, []
+        codes, permissions = waits.reload_permission_codes(self.module), []
         tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
-        sys.monitoring.use_tool_id(tool, 'actual accepted Script source prefixes')
-        def accepted(code_arg, offset, result):
-            phase = sys._getframe(1).f_locals.get('self')
-            if type(phase) is phase_type and phase.root.hass is hass:
-                prefixes.append(frozenset(phase.mask))
+        sys.monitoring.use_tool_id(tool, 'actual reviewed Script reload permission')
+        def started(code_arg, offset):
+            waits.observe_reload_permission(codes, hass, sys._getframe(1), permissions)
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
         try:
-            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, accepted)
-            sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_RETURN)
+            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, started)
+            for code in codes:
+                sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_START)
             result = await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
             self.assertEqual(result['state'], 'applied')
             self.assertEqual(events, ['24'])
             record = await runtime.journal.load(result['operation_id'])
+            self.assertEqual(record.status, 'applied')
             baseline, composition = runtime.preparations.resolve_composition(record.plan.native_inputs)
-            program = composition.dependent_config_program
-            order = tuple(sorted(mapping))
-            self.assertEqual(program.source_order, order)
-            self.assertNotEqual(program.rows(frozenset()), program.rows(frozenset(order[:1])))
-            self.assertNotEqual(program.rows(frozenset(order[:1])), program.rows(frozenset(order)))
-            self.assertIs(entity.script, script)
-            self.assertIs(hass.services._services['script']['mixed_source'], service)
+            self.assertIs(type(composition), self.module('native_template_state_composition').ControlledReloadComposition)
+            self.assertTrue(permissions)
+            self.assertTrue(all(allowed is True for _, allowed in permissions), permissions)
+            for old, new in mapping.items():
+                self.assertIsNone(self.f.entity.async_get(old))
+                self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
+            # Both sources were moved in one reviewed reload of the Script.
+            self.assertIsNot(next(iter(hass.data[DATA_INSTANCES]['script'].entities)).script, script)
             other._attr_native_value = 19
             other.async_write_ha_state()
             await self.stimulus(13)
             self.assertEqual(hass.states.get(other.entity_id).state, '19')
             await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
+            await hass.async_block_till_done()
             self.assertEqual(events, ['24', '32'])
             reverse = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
                 guard=lambda: None, refresh=refresh)
             self.assertEqual(reverse['state'], 'rolled_back')
-            self.assertEqual(prefixes, [frozenset(order[:1]), frozenset(order), frozenset(order[:1]), frozenset()])
-            self.assertIs(entity.script, script)
-            self.assertIs(hass.services._services['script']['mixed_source'], service)
             self.assertEqual(events, ['24', '32'])
             for old, new in mapping.items():
                 self.assertEqual(self.f.entity.async_get(old).id, uuids[old])
@@ -269,11 +278,13 @@ class NativeScriptPrefixRootTests(unittest.IsolatedAsyncioTestCase):
             other.async_write_ha_state()
             await self.stimulus(23)
             await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
+            await hass.async_block_till_done()
             self.assertEqual(events, ['24', '32', '52'])
             self.assertTrue(await history.verify(before_history))
             self.assertTrue(await history.verify(composition.consumer_history))
             self.assertFalse(runtime.operation_lock.locked())
         finally:
-            sys.monitoring.set_local_events(tool, code, 0)
-            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, None)
+            for code in codes:
+                sys.monitoring.set_local_events(tool, code, 0)
+            sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
             sys.monitoring.free_tool_id(tool)

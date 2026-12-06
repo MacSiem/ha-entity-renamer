@@ -24,6 +24,10 @@ def evidence(core='2026.10.2'):
         doc['after']['identity']['minor_version'] = 1
         for key in ('aliases_v2', 'object_id_base'):
             doc['helper_rows'][0].pop(key)
+    core11 = core in ('2026.11.0', '2026.11.1')
+    if core11:
+        # Core 11 registry rows carry compat_name (utility_meter_observers row layout).
+        doc['helper_rows'][0]['compat_name'] = None
     doc['helper_rows'][0]['original_device_class'] = 'energy'
     doc['helper_rows'][0]['options'] = {'sensor': {'suggested_display_precision': 2},
                                       'foreign_domain': {'preserved': True}}
@@ -56,9 +60,10 @@ def evidence(core='2026.10.2'):
             # Entity._async_write_ha_state explicitly forwards these preserved
             # values in addition to the changing original_device_class.
             for field in ('capabilities', 'supported_features') + (
-                    ('original_name',) if core in ('2026.10.2', '2026.10.4') else ()):
+                    ('original_name',) if core != '2025.6.0' else ()):
                 args[field] = before[field]
-        names = a._COMMON_ARGS | (a._EXTRA_ARGS if core in ('2026.10.2', '2026.10.4') else set())
+        names = (a._COMMON_ARGS | (a._EXTRA_ARGS if core != '2025.6.0' else set())
+                 | ({'compat_name'} if core11 else set()))
         calls.append({'index': index, 'before': before, 'after': deepcopy(current),
                       'arguments': args, 'undefined': sorted(names - args.keys()),
                       'cause': {'kind': 'platform_add', 'call': None} if index < 3 else

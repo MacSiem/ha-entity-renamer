@@ -66,7 +66,10 @@ class HelperVersionSchemaTests(unittest.IsolatedAsyncioTestCase):
                 await self.validate(version, 'threshold', minor)
 
     async def test_adjacent_and_future_versions_are_not_inferred_supported(self):
-        for version in ('2025.6.1', '2025.7.0', '2026.10.1', '2026.10.3', '2027.1.0'):
+        # Since 5.0.0 a release between qualified ones resolves to the closest older
+        # profile (core_profile.resolve). Releases below MINIMUM have no profile, and a
+        # future release resolves to 2026.12.0b3, which has no helper schema entry.
+        for version in ('2025.5.0', '2025.6.0b1', '2024.12.0', '2027.1.0'):
             with self.subTest(version=version), self.assertRaisesRegex(
                     ObservationUnavailable, 'ha_version_unsupported'):
                 await self.validate(version, 'threshold', 1)
@@ -102,7 +105,7 @@ class HelperPersistenceBoundaryTests(unittest.TestCase):
             self.assertIs(obj.store, obj.manager._store)
 
     def test_unknown_runtime_manager_subclass_and_store_schema_are_refused(self):
-        for version, options in [('2025.6.1', {}), ('2025.6.0', {'store_minor': 4}),
+        for version, options in [('2025.5.0', {}), ('2025.6.0', {'store_minor': 4}),
                                  ('2025.6.0', {'subclass': True}),
                                  ('2025.6.0', {'key': 'foreign'})]:
             with self.subTest(version=version, options=options), self.assertRaises(PersistenceError):

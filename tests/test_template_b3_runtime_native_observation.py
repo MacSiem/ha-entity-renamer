@@ -8,7 +8,8 @@ import test_native_template_consumers as fixture
 
 class B3NativeObservation(fixture.NativeTemplateConsumerTests):
     async def test_native_cleanup_renderer_and_actual_source_events(self):
-        from homeassistant.const import __version__
+        # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
         if __version__ != '2026.12.0b3':
             self.skipTest('exact b3 native observation')
         from homeassistant import __file__ as ha_file
@@ -57,6 +58,8 @@ class B3NativeObservation(fixture.NativeTemplateConsumerTests):
         native = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.native_template_consumers')
         with self.assertRaisesRegex(native.TemplateConsumerError, 'native_runtime_unverified'):
             native._Native(hass)
-        with patch('homeassistant.const.__version__', '2026.12.0b4'):
+        # Since 5.0.0 a newer beta (b4) resolves to the b3 profile; a Core below
+        # MINIMUM has no profile and must still be refused.
+        with patch('homeassistant.const.__version__', '2025.5.0'):
             with self.assertRaisesRegex(native.TemplateConsumerError, 'native_runtime_unverified'):
                 native._Native(hass)

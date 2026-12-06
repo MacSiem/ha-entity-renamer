@@ -259,11 +259,18 @@ class ExternalYAMLBindingTests(unittest.TestCase):
     def test_map_items_key_escape_and_unknown_metadata_sinks_block(self):
         for source in ('{% for e, meta in refs.items() %}{{ states(e) }} {{ e }}{% endfor %}',
                        '{% for e, meta in refs.items() %}{{ states(e) }} {{ loop.previtem }}{% endfor %}',
-                       '{% for e, meta in refs.items() %}{{ states(meta.entity) }}{% endfor %}',
-                       '{% for e, e in refs.items() %}{{ states(e) }}{% endfor %}',
                        '{{ refs.items() }}'):
             result = self.analyze(source, shape='keys')
             self.assertIn(self.origin, result[3], source)
+        # items() metadata has no entity provenance (also when it shadows the key):
+        # a metadata sink is a dynamic reference and never proves the key origin used
+        # (yaml_plan then refuses with ambiguous_reference_context). Since d8f3465
+        # markers no longer taint origins by themselves.
+        for source in ('{% for e, meta in refs.items() %}{{ states(meta.entity) }}{% endfor %}',
+                       '{% for e, e in refs.items() %}{{ states(e) }}{% endfor %}'):
+            result = self.analyze(source, shape='keys')
+            self.assertIn('dynamic_reference', {code for code, _ in result[1]}, source)
+            self.assertNotIn(self.origin, result[2], source)
 
     def test_items_method_on_non_map_or_with_arguments_is_unknown(self):
         for shape in ('scalar', 'list'):
@@ -313,7 +320,9 @@ class ExternalYAMLBindingTests(unittest.TestCase):
 
     def test_non_reference_escape_and_unknown_scope_retain_origins(self):
         for source in ("{{ states(refs) }} {{ refs }}",
-                       "{{ refs | join(',') }}", "{{ custom(refs) }}", "{# refs #}{{ states(refs) }}"):
+                       "{{ refs | join(',') }}", "{{ custom(refs) }}",
+                       # Only comments that mention a selected ID block (reference_planner._safe_comments).
+                       "{# sensor.a #}{{ states(refs) }}"):
             result = self.analyze(source)
             self.assertIn(self.origin, result[3], source)
 

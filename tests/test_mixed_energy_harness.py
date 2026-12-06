@@ -4,12 +4,14 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from test_energy_continuity_mixed_cold_native import MixedPowercalcColdPhase
+# Module import: a bare TestCase name here would be collected and run as a
+# native cold phase without its environment.
+import test_energy_continuity_mixed_cold_native as cold_native
 
 
 class MixedEnergyHarnessTests(unittest.IsolatedAsyncioTestCase):
     def make_phase(self):
-        phase = MixedPowercalcColdPhase(methodName='test_phase')
+        phase = cold_native.MixedPowercalcColdPhase(methodName='test_phase')
         phase.mode, phase.phase = 'migration', 'forward'
         phase.cold_evidence = {
             'before': {'entities': {'sensor.public_sum_energy': {'uuid': 'group-uuid'}}},

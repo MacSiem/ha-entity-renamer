@@ -18,13 +18,13 @@ subject = importlib.import_module(fixture.PACKAGE + '.native_discovery_consumers
 class NativeDiscoveryConsumersTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from homeassistant.core import HomeAssistant
-        from homeassistant.const import __version__
         from homeassistant.helpers.storage import Store
         from homeassistant.components.lovelace import LovelaceData
         from homeassistant.components.lovelace.const import LOVELACE_DATA
         from homeassistant.components.lovelace.dashboard import LovelaceStorage, LovelaceYAML
         from homeassistant.components.energy.data import async_get_manager
-        self.version = __version__
+        # The product reports the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
+        self.version = importlib.import_module(fixture.PACKAGE + '.core_profile').__version__
         self.directory = fixture.scratch()
         self.root = Path(self.directory.name).resolve()
         self.hass = HomeAssistant(str(self.root))
@@ -43,7 +43,7 @@ class NativeDiscoveryConsumersTests(unittest.IsolatedAsyncioTestCase):
         self.managers = {None: self.default, 'private-board': self.named,
                          'different-route': self.yaml}
         kwargs = {'resource_mode' if self.version in ('2026.10.2', '2026.10.4',
-                  '2026.11.0', '2026.11.1') else 'mode': 'storage'}
+                  '2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3') else 'mode': 'storage'}
         self.data = LovelaceData(**kwargs, dashboards=self.managers, resources=None,
             yaml_dashboards={'different-route': self.yaml_metadata})
         self.hass.data[LOVELACE_DATA] = self.data
@@ -354,7 +354,9 @@ class NativeDiscoveryConsumersTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unsupported_runtime_and_store_schema_never_complete(self):
         import homeassistant.const
-        with patch.object(homeassistant.const, '__version__', '2099.1.0'):
+        # Since 5.0.0 a newer release resolves to the closest older profile; a Core
+        # below MINIMUM has no profile and must never complete.
+        with patch.object(homeassistant.const, '__version__', '2025.5.0'):
             result = await self.observe()
         self.assertEqual(result.dashboard.status, 'UNKNOWN')
         self.assertEqual(result.energy.status, 'UNKNOWN')

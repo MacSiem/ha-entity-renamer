@@ -187,6 +187,7 @@ class ControlledScriptCutoverTests(unittest.TestCase):
         step = SimpleNamespace(key='registry-0', identity='own', prepared_ref='prepared', adapter='registry')
         chain.plan = SimpleNamespace(steps=(step,)); chain.operation_id = 'op'
         chain.root = {'bindings': [{'digest': 'prepared-digest', 'registry_digest': 'registry-digest'}]}
+        chain.root_id = 'root'; chain.store = SimpleNamespace(read=lambda key: None)
         chain._script_reverse_order = lambda: (0,)
         record = Record('op', chain.plan, 'rolling_back', ('undo_intent',),
             direction='rollback', restore_attempted=True)

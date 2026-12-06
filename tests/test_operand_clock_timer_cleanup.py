@@ -49,6 +49,7 @@ class TimerCleanupSourceBoundary(unittest.IsolatedAsyncioTestCase):
         self.owner.event = types.SimpleNamespace(_run_async_call_action=real_dispatch)
         self.owner.states = {}
         self.owner._issued_timers = {}
+        self.owner._issued_source_observers, self.owner._retired_source_observers = {}, set()
         self.handles = []
 
     async def asyncTearDown(self):

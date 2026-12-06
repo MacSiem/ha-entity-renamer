@@ -1,6 +1,7 @@
 """Checker request and snapshot filesystem work stays off the HA loop."""
 import asyncio
 import base64
+import os
 from pathlib import Path
 import stat
 import tempfile
@@ -16,7 +17,8 @@ class ValidationIOExecutorTests(unittest.IsolatedAsyncioTestCase):
     async def test_private_request_and_snapshot_on_executor(self):
         loop_thread = threading.get_ident()
         hass = SimpleNamespace(async_add_executor_job=lambda fn, *args: asyncio.to_thread(fn, *args))
-        with tempfile.TemporaryDirectory(dir='/Volumes/Samsung_SSD') as temp:
+        # Any local filesystem; CI and the native images have no Samsung_SSD volume.
+        with tempfile.TemporaryDirectory(dir=os.environ.get('RENAMER_TEST_SCRATCH') or None) as temp:
             root = Path(temp)
             storage = root / '.storage'
             storage.mkdir()

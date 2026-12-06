@@ -19,6 +19,9 @@ def legacy_identity_payload(change):
         payload['receipt'].pop('runtime_expected')
     if change.receipt.checker_repairs_snapshot is None:
         payload['receipt'].pop('checker_repairs_snapshot')
+    if change.receipt.source_links is None:
+        # Identities created before source_links existed stay unchanged.
+        payload['receipt'].pop('source_links')
     return payload
 
 

@@ -19,7 +19,8 @@ class B3PlainAdapterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_constructors_and_scope(self):
         from homeassistant.const import __version__
-        self.assertEqual(__version__, '2026.12.0b3')
+        # 2026.12.0 runs on the 2026.12.0b3 profile (core_profile.ALIASES).
+        self.assertIn(__version__, ('2026.12.0b3', '2026.12.0'))
         await self.prepare('yaml', variant='sensor', validate=False)
         mapping = {self.source_id: 'sensor.adapter_next'}
         plan = self.module('yaml_plan').plan_yaml(self.f.root, mapping)
@@ -43,7 +44,9 @@ class B3PlainAdapterTests(unittest.IsolatedAsyncioTestCase):
             before['rows'][0][0] = 'template.binary_sensor'
             with self.assertRaises(ValueError):
                 cls(self.f.hass, state_program=replace(program, original_json=json.dumps(before).encode()))
-            with patch('homeassistant.const.__version__', '2026.12.0b4'):
+            # Since 5.0.0 a newer beta (b4) resolves to the b3 profile; a Core below
+            # MINIMUM has no profile and must still be refused.
+            with patch('homeassistant.const.__version__', '2025.5.0'):
                 with self.assertRaises(ValueError):
                     cls(self.f.hass, state_program=program)
         before = json.loads(program.original_json)

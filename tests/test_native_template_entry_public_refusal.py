@@ -37,7 +37,11 @@ class PublicEntryRefusalTests(unittest.IsolatedAsyncioTestCase):
                                                    guard=lambda: None, refresh=refresh)
         self.assertEqual(inspected['state'], 'applied')
         self.assertTrue(inspected['restore_attempt_available'])
-        self.assertEqual(inspected['frozen_review']['dependencies'], review['dependencies'])
+        # Coverage is advisory for the moment of Review and the card reads it
+        # from the Review only; the frozen scope carries the approved plan.
+        reviewed = {k: v for k, v in review['dependencies'].items() if k != 'coverage'}
+        self.assertNotIn('coverage', inspected['frozen_review']['dependencies'])
+        self.assertEqual(inspected['frozen_review']['dependencies'], reviewed)
         restored = await runtime.recovery_restore(self.f.hass, operation, fingerprint,
                                                   guard=lambda: None, refresh=refresh)
         self.assertEqual(restored['state'], 'rolled_back')

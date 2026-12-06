@@ -847,7 +847,7 @@ class NativeBindingLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(function.__code__.co_freevars, ('__class__',))
         # Positive native identity/code/globals/class-cell authentication. The
         # actual binary method is also the recursive on_update in Core4.
-        module._callback(runtime.native, actual, entity, state_slot)
+        module._callback(runtime.native, actual, entity, state_slot, source_codes={})
         def make_cell(value):
             return (lambda: value).__closure__[0]
         foreign_class = type('ForeignDefiningClass', (), {})
@@ -862,7 +862,8 @@ class NativeBindingLifecycleTests(unittest.IsolatedAsyncioTestCase):
         # Never install or invoke the forged method, mutate a native class cell,
         # or change native callbacks. Only the read-only qualifier sees it.
         with self.assertRaisesRegex(ValueError, 'callback_class_closure_changed'):
-            module._callback(runtime.native, MethodType(clone, entity), entity, state_slot)
+            module._callback(runtime.native, MethodType(clone, entity), entity, state_slot,
+                             source_codes={})
         self.assertIs(entity._update_state.__func__, function)
         self.assertIs(function.__closure__[0].cell_contents, runtime.native.binary)
         self.assertIs(entity._template_result_info, tracker)
