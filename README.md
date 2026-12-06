@@ -44,12 +44,16 @@ the listed Home Assistant version and dependency configuration.
 | Versions | Tested scope and limits |
 |---|---|
 | Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. A separate mixed test with HomeKit, Utility Meter and Powercalc 1.27.0 preserved earlier and newly recorded history through a reviewed rename and a fresh inverse. |
+| Core 2026.12.0 | Uses the 2026.12.0b3 profile: the storage, registry, Energy, Lovelace and Utility Meter formats match. The native ordinary rename and inverse test that qualified 2026.12.0b3 passed unchanged on 2026.12.0. Renames outside that ordinary template-state scope are refused before any change, as on 2026.12.0b3. |
+| Core 2025.6.0, 2026.10.2 and 2026.10.4 (candidate 5.0.0) | On a fresh installation, a reviewed rename of a device entity and the separately reviewed inverse completed, with the registry read back after each step. |
+| Core 2026.11.3 (not tested) | Uses the closest older profile (2026.11.1). Home Assistant shows a Repairs warning that this version was not tested and behaviour is unconfirmed; the card and the confirmation before Apply show the same notice. |
+| Core 2024.7.0 and 2025.1.4 (below the minimum) | The card loads and shows current names. Every rename is refused before any change, and Repairs reports the version as unsupported. |
 | Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history. A separate test with Powercalc 1.27.1 preserved history and ongoing Powercalc readings for an unrelated rename and inverse. Review refused changes to the Powercalc entity and its source when their dependencies could not be verified. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
 | Core 2026.10.4 and 2026.11.1 | Targeted Energy cost continuity checks included transiently unavailable metadata. These checks do not establish the full mixed-flow result on 2026.10.4. |
 | Core 2026.11.0 | Historical scoped native testing and source equivalence are available; no exact latest-candidate pass is claimed. |
-| Core 2025.6.0 | Read-only behavior and refusal of an active card were checked. Migration support was not tested or established. |
+| Core 2025.6.0 | Read-only behavior and refusal of an active card were checked. Dependency migration on this version was not tested or established. |
 | Powercalc 1.26.1 | No passing test is claimed for this exact version. It is unsupported on Core 2025.6. |
 | HACS 2.0.5; Renamer 4.6.1, transition 4.6.2 and candidate 5.0.0 | An earlier candidate was installed and migrated through a controlled HACS feed. |
 | button-card 7.0.1; Bubble Card version unknown | Historical rendering included the actual button-card file and a card UI test. The Bubble Card version was not established; no general custom-card compatibility is claimed. |

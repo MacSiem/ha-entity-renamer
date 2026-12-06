@@ -7,7 +7,17 @@
   Repairs warning, a notice in the card and a line in the dialog before any
   write say that behaviour on that version is unconfirmed. Each native
   change still checks the stored data formats and is refused before any
-  effect when they differ. Releases older than 2025.6.0 are refused.
+  effect when they differ. Releases older than 2025.6.0 are refused, and
+  Repairs reports them as unsupported.
+- Home Assistant 2026.12.0 is supported with the profile of 2026.12.0b3,
+  whose stored formats it shares.
+- Renames are no longer blocked when the default Map dashboard (or another
+  built-in dashboard without options) is in use.
+- The validation workspace is created and removed outside the Home Assistant
+  event loop, and device lookups use the per-integration API introduced in
+  Core 2026.10, so Home Assistant no longer warns about them.
+- The migration notice in the legacy Dashboard card is shown to
+  administrators only.
 - Faster card: search no longer rebuilds the stylesheet or the number
   formatters on every keystroke, and theme reads happen only on theme
   changes. The card uses `ha-card` and follows the Home Assistant theme
