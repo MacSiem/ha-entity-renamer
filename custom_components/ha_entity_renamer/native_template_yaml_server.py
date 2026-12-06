@@ -528,6 +528,11 @@ class NativeTemplateYAMLServer:
         obj.review_id = review_id
         obj._preparing_review = review_id is not None
         try:
+            # Read-only, before the review is stored and before every effect.
+            from .native_unresolved_overlap import async_assert_no_unresolved_overlap, selection_keys
+            await async_assert_no_unresolved_overlap(hass, obj.preparations, obj.journal,
+                selection_keys(hass, mapping, names, devices))
+            obj._scope()
             await _admit_foreign(obj, devices)
             async with obj.locks.hold(obj._scope):
                 await obj._prepare()
@@ -1187,6 +1192,12 @@ class NativeTemplateYAMLServer:
                                           if step.adapter == 'dashboard')
             obj.change = changes[-1] if obj.receipt.proposed_files else obj.registry_changes[-1]
             obj.mapping = _registry_mapping(obj.registry_changes, obj.composition, dashboard_plan=dashboard_plan)
+            # A retained review is re-admitted: an operation whose receipt chain
+            # became unresolved after Review still blocks this plan before effect.
+            from .native_unresolved_overlap import async_assert_no_unresolved_overlap, change_keys
+            await async_assert_no_unresolved_overlap(hass, obj.preparations, obj.journal,
+                set().union(*(change_keys(change) for change in obj.registry_changes)))
+            obj._scope()
             await _admit_foreign(obj, {change.identity: True for change in obj.registry_changes
                                        if change.kind == 'device'})
             from .energy_native import PreparedEnergy

@@ -3496,7 +3496,7 @@ class HAEntityRenamer extends HTMLElement {
       m.stage = 'review';
     } catch (error) {
       if (!this._migrationCurrent(m)) return;
-      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_automation_trigger', 'unsupported_config_entry', 'unsupported_script_state_trigger'].includes(error?.code) ? error.code : null;
+      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_automation_trigger', 'unresolved_operation_overlap', 'unsupported_config_entry', 'unsupported_script_state_trigger'].includes(error?.code) ? error.code : null;
       if (m.refusalCode === 'unsupported_config_entry') {
         try {
           const parsed = JSON.parse(error.message);
@@ -3539,7 +3539,7 @@ class HAEntityRenamer extends HTMLElement {
       if (!this._migrationCurrent(m)) return;
       if (result?.operation_id === m.operation_id && result?.fingerprint === m.fingerprint) m.applyState = result.state;
     } catch (error) {
-      if (this._migrationCurrent(m) && error?.code === 'apply_source_runtime_unqualified') m.applyRefusalCode = error.code;
+      if (this._migrationCurrent(m) && ['apply_source_runtime_unqualified', 'unresolved_operation_overlap'].includes(error?.code)) m.applyRefusalCode = error.code;
       // Missing ACK remains UNKNOWN, even a refusal after review consumption.
     } finally {
       this._endRecoveryRead(lifecycleRead);
@@ -3732,6 +3732,8 @@ class HAEntityRenamer extends HTMLElement {
         ? this._migrationText('Manually check the configuration entry and its entity references.', 'Ręcznie sprawdź wpis konfiguracji i jego odwołania do encji.')
         : m.refusalCode === 'unsupported_automation_scope'
           ? this._migrationText('Manually check the automation configuration and its entity references.', 'Ręcznie sprawdź konfigurację automatyzacji i jej odwołania do encji.')
+        : m.refusalCode === 'unresolved_operation_overlap'
+          ? this._migrationText('Open migration recovery, inspect the earlier operation for these entities and resolve it, then prepare the review again.', 'Otwórz odzyskiwanie migracji, sprawdź wcześniejszą operację dla tych encji i rozwiąż ją, a potem ponownie przygotuj przegląd.')
         : m.refusalCode === 'unsupported_automation_trigger'
           ? this._migrationText('Temporarily turn off the automations whose triggers use these entities, rename, then turn them back on.', 'Tymczasowo wyłącz automatyzacje, których wyzwalacze używają tych encji, zmień nazwy, a potem włącz je ponownie.')
           : m.refusalCode === 'unsupported_template_reference' || m.refusalCode === 'unsupported_template_family'
@@ -3748,6 +3750,7 @@ class HAEntityRenamer extends HTMLElement {
 
   _renderApplyRefusalReason(m) {
     if (m.refusalCode === 'unsupported_powercalc_scope') return `<p>${this._migrationText('Powercalc is loaded and its dependencies cannot be verified for this plan.', 'Powercalc jest załadowany i nie można sprawdzić jego zależności dla tego planu.')}</p>`;
+    if (m.applyRefusalCode === 'unresolved_operation_overlap') return `<p>${this._migrationText('An earlier rename of these entities is not resolved. Open migration recovery and inspect that operation first. Nothing was applied.', 'Wcześniejsza zmiana nazw tych encji nie została rozwiązana. Najpierw otwórz odzyskiwanie migracji i sprawdź tę operację. Niczego nie zastosowano.')}</p>`;
     if (m.applyRefusalCode === 'apply_source_runtime_unqualified') return `<p>${this._migrationText('The Home Assistant sources used to prepare the plan could not be verified.', 'Nie udało się potwierdzić źródeł Home Assistant użytych do przygotowania planu.')}</p>`;
     return !m.refusalDetails && !m.scriptTriggerDetails ? `<p>${_esc(this._refusalReasonUnavailable())}</p>` : '';
   }
@@ -3781,6 +3784,7 @@ class HAEntityRenamer extends HTMLElement {
     const body = inverse ? this._migrationText('Confirm only the inverse changes below for this current operation. Other operations are excluded.', 'Potwierdź wyłącznie poniższe zmiany odwrotne bieżącej operacji. Inne operacje są wykluczone.') : m.stage === 'preparing' ? this._migrationText('Preparing server review…', 'Przygotowywanie przeglądu na serwerze…')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_script_state_trigger' ? this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely. Nothing was applied.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_scope' ? this._migrationText('Automation state or configuration could not be safely verified. Nothing was applied.', 'Nie można bezpiecznie sprawdzić stanu lub konfiguracji automatyzacji. Niczego nie zastosowano.')
+      : m.stage === 'refused' && m.refusalCode === 'unresolved_operation_overlap' ? this._migrationText('An earlier rename of these entities is not resolved. Nothing was applied.', 'Wcześniejsza zmiana nazw tych encji nie została rozwiązana. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_trigger' ? this._migrationText('An enabled automation is triggered by an entity in this selection. Renaming it now would run that automation. Nothing was applied.', 'Włączona automatyzacja jest wyzwalana przez encję z tego wyboru. Zmiana nazwy teraz uruchomiłaby tę automatyzację. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_config_entry' ? this._migrationText('A configuration entry has a reference or dynamic expression that cannot be safely migrated. Nothing was applied.', 'Wpis konfiguracji zawiera odwołanie lub wyrażenie dynamiczne, którego nie można bezpiecznie przenieść. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_powercalc_scope' ? this._migrationText('Powercalc is loaded and its dependencies cannot be verified for this plan. Nothing was applied.', 'Powercalc jest załadowany i nie można sprawdzić jego zależności dla tego planu. Niczego nie zastosowano.')

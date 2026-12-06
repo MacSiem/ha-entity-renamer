@@ -114,6 +114,10 @@ class PowercalcPublicServer:
         obj = await cls._open(hass, guard=guard, refresh=refresh)
         obj.mapping, obj.review_id = dict(mapping), review_id
         try:
+            from .native_unresolved_overlap import async_assert_no_unresolved_overlap, selection_keys
+            await async_assert_no_unresolved_overlap(hass, obj.preparations, obj.journal,
+                                                     selection_keys(hass, obj.mapping))
+            obj._scope()
             async with obj.locks.hold(obj._scope):
                 await obj._prepare()
             obj._scope()
@@ -279,6 +283,10 @@ class PowercalcPublicServer:
                         if step.adapter == 'registry']
             obj.mapping = {old: new for change in registry for old, new in change.mapping.items()}
             _need(len(obj.mapping) == 2, 'source_group_selection_required')
+            from .native_unresolved_overlap import async_assert_no_unresolved_overlap, change_keys
+            await async_assert_no_unresolved_overlap(hass, obj.preparations, obj.journal,
+                set().union(*(change_keys(change) for change in registry)))
+            obj._scope()
             energy = [change for change in changes if type(change) is PreparedEnergy]
             _need(len(energy) <= 1, 'energy_preparation_required')
             obj.consumers = await _UnchangedConsumers.capture(hass, obj.mapping, guard=obj._scope,

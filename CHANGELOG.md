@@ -44,6 +44,12 @@
   Review when the plan needs a controlled reload ("This selection cannot be
   verified for migration"), because the reload restarts the automation and its
   `for:` timer cannot yet be verified or carried over. Nothing is written.
+- When an earlier rename finished but its stored progress records are
+  incomplete, so migration recovery cannot confirm it, Review and Apply now
+  refuse any new rename that touches the same entities (their old or new
+  entity IDs, registry entries or devices). The message asks you to open
+  migration recovery and inspect that earlier rename first. No entity, file
+  or automation is changed. Renames of other entities are not affected.
 - Prepare an administrator-reviewed, server-owned plan for recognized registry
   and dependency changes. The full card and backend are packaged as one integration; the public
   4.6.1 Dashboard plugin remains the released baseline. The compatibility card

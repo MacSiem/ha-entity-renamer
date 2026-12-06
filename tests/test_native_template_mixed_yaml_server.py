@@ -198,13 +198,13 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     module = server.NativeTemplateYAMLServerTests.module
     stimulus = server.NativeTemplateYAMLServerTests.stimulus
 
-    async def data(self, *, with_automation=True, trigger_to=RENAME_SAFE_TO):
+    async def data(self, *, with_automation=True, trigger_to=RENAME_SAFE_TO, multiple=False):
         from homeassistant.config import async_hass_config_yaml
         from homeassistant.setup import async_setup_component
         # This helper sets up native data only (validate=False). It constructs
         # no transaction Plan/receipt/chain and no positive verifier.
         runtime, mapping, uuids, _ = await server.NativeTemplateYAMLServerTests.data(
-            self, variant='mixed', source_consumers=False)
+            self, variant='mixed', source_consumers=False, multiple=multiple)
         hass, root = self.f.hass, self.f.root
         old = next(iter(mapping))
         (root / 'mixed_automations.yaml').write_text(
@@ -871,6 +871,162 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_retained_review_actual_dependents_forward_and_fresh_reverse(self):
         await self._mixed_flow(retained=True)
 
+    async def _applied_with_lost_receipt(self, *, multiple=False, retained=None):
+        """Apply one actual chain-route rename, then lose its first forward receipt.
+
+        The loss is owned fixture damage of the durable receipt sidecar only;
+        it is never a recovery permission. Returns the intact sidecar bytes.
+        """
+        from homeassistant.const import __version__
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4'):
+            self.skipTest('the receipt-chain controlled route is used on 2025.6/2026.10 only')
+        runtime, mapping, _, _, _ = await self.data(multiple=multiple)
+        hass, root = self.f.hass, self.f.root
+        first = {self.source_id: mapping[self.source_id]}
+
+        async def refresh():
+            self.assertTrue(runtime.operation_lock.locked())
+        result = await asyncio.wait_for(hass.async_create_task(runtime.native_forward(
+            hass, first, guard=lambda: None, refresh=refresh), 'chain forward', eager_start=False), 180)
+        self.assertEqual(result['state'], 'applied')
+        record = await runtime.journal.load(result['operation_id'])
+        _, composition = runtime.preparations.resolve_composition(record.plan.native_inputs)
+        self.assertIn(type(composition), (
+            self.module('native_template_state_composition').ControlledReloadComposition,
+            self.module('native_automation_program_composition').AutomationTemplateStateComposition))
+        review = None
+        if retained is not None:
+            # Reviewed while the first operation's chain is still complete.
+            review = await runtime.native_yaml_prepare(hass, retained(first), actor_id='native-admin',
+                guard=lambda: None, refresh=refresh)
+        receipt_id = self.module('native_registry_receipts')._event_id
+        chain_id = receipt_id(['root', result['operation_id'], result['fingerprint']])
+        receipts_path = root / '.storage/ha_entity_renamer.registry_receipts'
+        intact = receipts_path.read_bytes()
+        damaged = json.loads(intact)
+        removed = damaged['data']['events'].pop(receipt_id([chain_id, 'receipt', 0, 'forward']))
+        self.assertEqual(removed['payload']['kind'], 'registry_receipt')
+        receipts_path.write_text(json.dumps(damaged))
+        inspected = await runtime.recovery_inspect(hass, result['operation_id'],
+            result['fingerprint'], guard=lambda: None, refresh=refresh)
+        self.assertEqual((inspected['state'], inspected['reason']), ('UNKNOWN', 'recovery_unproven'))
+        self.assertFalse(inspected['eligible'])
+        return runtime, first, result, refresh, receipts_path, intact, review
+
+    def _effect_snapshot(self):
+        from attr import asdict
+        hass, root = self.f.hass, self.f.root
+        # YAML sources, the product's own durable stores and the registries.
+        # Recorder databases and Core-owned periodic stores are not effects.
+        files = {path: path.read_bytes() for path in sorted(root.glob('*.yaml')) if path.is_file()}
+        files.update({path: path.read_bytes() for path in sorted((root / '.storage').iterdir())
+                      if path.is_file() and (path.name.startswith('ha_entity_renamer.')
+                          or path.name in ('core.entity_registry', 'core.device_registry'))})
+        registry = {key: asdict(row) for key, row in self.f.entity.entities.items()}
+        programs = {domain: tuple(hass.data[domain].entities) for domain in ('automation', 'script')}
+        return files, registry, programs
+
+    def _listen_dependents(self):
+        events = []
+        for name in ('mixed_yaml_automation_result', 'mixed_yaml_script_result'):
+            self.addCleanup(self.f.hass.bus.async_listen(name, lambda event: events.append(event.event_type)))
+        return events
+
+    def _assert_no_effect(self, snapshot, events):
+        files, registry, programs = self._effect_snapshot()
+        self.assertEqual(registry, snapshot[1])
+        self.assertEqual(sorted(files), sorted(snapshot[0]))
+        for path, raw in snapshot[0].items():
+            self.assertEqual(files[path], raw, path.name)
+        for domain, entities in programs.items():
+            self.assertEqual(len(entities), len(snapshot[2][domain]))
+            for current, before in zip(entities, snapshot[2][domain]):
+                self.assertIs(current, before, domain + ' was reloaded')
+        self.assertEqual(events, [])
+
+    async def test_unresolved_chain_refuses_overlapping_plans_and_admits_unrelated(self):
+        runtime, first, result, refresh, receipts_path, intact, _ = \
+            await self._applied_with_lost_receipt(multiple=True)
+        hass = self.f.hass
+        (old, new), = first.items()
+        other = self.other.entity_id
+        refused = self.module('transaction').Refused
+        events = self._listen_dependents()
+        snapshot = self._effect_snapshot()
+        overlapping = {'new ID': {new: new + '_next'},
+                       'old ID as target': {other: old}}
+        for label, mapping in overlapping.items():
+            with self.subTest(overlap=label, step='review'):
+                with self.assertRaises(refused) as refusal:
+                    await runtime.native_yaml_prepare(hass, mapping, actor_id='native-admin',
+                        guard=lambda: None, refresh=refresh)
+                self.assertEqual(str(refusal.exception), 'unresolved_operation_overlap')
+                self._assert_no_effect(snapshot, events)
+            with self.subTest(overlap=label, step='forward'):
+                with self.assertRaises(refused) as refusal:
+                    await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
+                self.assertEqual(str(refusal.exception), 'unresolved_operation_overlap')
+                self._assert_no_effect(snapshot, events)
+        self.assertFalse(await runtime.journal.active())
+        self.assertFalse(runtime.operation_lock.locked())
+        # A plan on fully unrelated entities is not blocked by the unresolved one.
+        unrelated = await asyncio.wait_for(hass.async_create_task(runtime.native_forward(
+            hass, {other: 'sensor.accepted_second'}, guard=lambda: None, refresh=refresh),
+            'unrelated forward', eager_start=False), 180)
+        self.assertEqual(unrelated['state'], 'applied')
+        self.assertIsNone(self.f.entity.async_get(other))
+        self.assertIsNotNone(self.f.entity.async_get('sensor.accepted_second'))
+        # The first operation stays unresolved and still blocks overlap.
+        inspected = await runtime.recovery_inspect(hass, result['operation_id'],
+            result['fingerprint'], guard=lambda: None, refresh=refresh)
+        self.assertEqual((inspected['state'], inspected['reason']), ('UNKNOWN', 'recovery_unproven'))
+        events.clear()
+        snapshot = self._effect_snapshot()
+        with self.assertRaises(refused) as refusal:
+            await runtime.native_forward(hass, {new: new + '_next'}, guard=lambda: None, refresh=refresh)
+        self.assertEqual(str(refusal.exception), 'unresolved_operation_overlap')
+        self._assert_no_effect(snapshot, events)
+
+    async def test_resolved_chain_readmits_overlapping_plan(self):
+        runtime, first, result, refresh, receipts_path, intact, review = \
+            await self._applied_with_lost_receipt(
+                retained=lambda first: {new: new + '_next' for new in first.values()})
+        hass, root = self.f.hass, self.f.root
+        (old, new), = first.items()
+        refused = self.module('transaction').Refused
+        events = self._listen_dependents()
+        snapshot = self._effect_snapshot()
+        # A review retained before the chain became unresolved is re-admitted
+        # at apply: refused before effect, only a terminal refusal is recorded.
+        with self.assertRaises(refused) as refusal:
+            await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
+                actor_id='native-admin', guard=lambda: None, refresh=refresh)
+        self.assertEqual(str(refusal.exception), 'unresolved_operation_overlap')
+        journal = root / '.storage/ha_entity_renamer.migrations'
+        terminal = await runtime.journal.load(review['operation_id'])
+        self.assertEqual((terminal.status, terminal.reason), ('refused', 'prewrite_refused'))
+        self.assertEqual(terminal.phases, ('pending',) * len(terminal.plan.steps))
+        self.assertFalse(await runtime.journal.active())
+        snapshot[0][journal] = journal.read_bytes()
+        self._assert_no_effect(snapshot, events)
+        # Recovery cannot succeed while the receipt is lost: restore is refused.
+        restore = await runtime.recovery_restore(hass, result['operation_id'], result['fingerprint'],
+            guard=lambda: None, refresh=refresh)
+        self.assertNotEqual(restore['state'], 'rolled_back')
+        self._assert_no_effect(snapshot, events)
+        # Once the durable evidence is whole again (the owned fixture loss is
+        # undone), inspection proves the operation and overlap is admitted.
+        receipts_path.write_bytes(intact)
+        inspected = await runtime.recovery_inspect(hass, result['operation_id'],
+            result['fingerprint'], guard=lambda: None, refresh=refresh)
+        self.assertEqual((inspected['state'], inspected['reason']), ('applied', 'complete'))
+        second = await asyncio.wait_for(hass.async_create_task(runtime.native_forward(
+            hass, {new: new + '_next'}, guard=lambda: None, refresh=refresh),
+            'overlapping forward after recovery', eager_start=False), 180)
+        self.assertEqual(second['state'], 'applied')
+        self.assertIsNone(self.f.entity.async_get(new))
+        self.assertIsNotNone(self.f.entity.async_get(new + '_next'))
+
     async def test_controlled_lifecycle_orphans_and_legacy_admission(self):
         from dataclasses import replace
         from homeassistant.const import __version__
@@ -1102,16 +1258,17 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                     if chain_receipts:
                         self.assertEqual((inspected['state'], inspected['reason']),
                                          ('UNKNOWN', 'recovery_unproven'))
-                    if not chain_receipts:
-                        # The idle lifecycle's missing completed/stage receipt
-                        # leaves the applied operation unproven, which blocks
-                        # any new plan. A receipt-chain route (prefix, controlled
-                        # reload) keeps a proven applied journal record; its
-                        # missing receipt blocks recovery and reverse (below).
-                        second_mapping = {new: new + '_next' for new in mapping.values()}
-                        with self.assertRaises(self.module('transaction').Refused):
-                            await runtime.native_forward(hass, second_mapping,
-                                guard=lambda: None, refresh=refresh)
+                    # The idle lifecycle's missing completed/stage receipt
+                    # leaves the applied operation unproven, which blocks any
+                    # new plan. A receipt-chain route (prefix, controlled
+                    # reload) refuses every plan that overlaps the unresolved
+                    # operation (unresolved_operation_overlap) before effect.
+                    second_mapping = {new: new + '_next' for new in mapping.values()}
+                    with self.assertRaises(self.module('transaction').Refused) as overlap:
+                        await runtime.native_forward(hass, second_mapping,
+                            guard=lambda: None, refresh=refresh)
+                    if chain_receipts:
+                        self.assertEqual(str(overlap.exception), 'unresolved_operation_overlap')
                     error_type = (self.module('native_registry_receipts').RegistryReceiptError
                                   if chain_receipts else self.module('transaction').Refused)
                     with self.assertRaises(error_type) as refusal:

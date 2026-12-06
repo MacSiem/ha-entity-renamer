@@ -307,6 +307,10 @@ class NativeTemplateForward:
             scope()
             _need(not await obj.journal.active(), 'other_operation_unresolved')
             scope()
+            from .native_unresolved_overlap import async_assert_no_unresolved_overlap, selection_keys
+            await async_assert_no_unresolved_overlap(hass, obj.preparations, obj.journal,
+                                                     selection_keys(hass, obj.mapping))
+            scope()
             from .native_discovery_inputs import async_observe_discovery_inputs, assert_discovery_managers_current
             from .native_configentry_binding import bind_source_consumer
             observed = await async_observe_discovery_inputs(hass, guard=scope)

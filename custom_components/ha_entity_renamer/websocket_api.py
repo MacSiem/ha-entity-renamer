@@ -294,6 +294,9 @@ async def ws_prepare(hass, connection, message):
             'controlled_automation_trigger_unsupported':
                 ('unsupported_automation_trigger', 'An enabled automation is triggered by an entity in this '
                  'selection; renaming it now would run that automation. Nothing was applied'),
+            'unresolved_operation_overlap':
+                ('unresolved_operation_overlap', 'An earlier rename of these entities is not resolved. '
+                 'Open migration recovery and inspect that operation first. Nothing was applied'),
         }.get(str(error), ('unsupported_selection', 'This selection cannot be verified for migration'))
         connection.send_error(message['id'], code, text)
     except Exception as error:
@@ -333,6 +336,11 @@ async def ws_apply(hass, connection, message):
     except PermissionError:
         connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
     except Refused as error:
+        if type(error) is Refused and error.args == ('unresolved_operation_overlap',):
+            connection.send_error(message['id'], 'unresolved_operation_overlap',
+                'An earlier rename of these entities is not resolved. Open migration recovery '
+                'and inspect that operation first. Nothing was applied')
+            return
         code = ('apply_source_runtime_unqualified'
                 if type(error) is Refused and error.args == ('template_forward_source_runtime_unqualified',)
                 else 'apply_refused')
