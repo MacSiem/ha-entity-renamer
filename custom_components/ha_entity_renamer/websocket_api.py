@@ -291,6 +291,9 @@ async def ws_prepare(hass, connection, message):
                 ('unsupported_template_family', 'An affected Template form is not supported'),
             'controlled_automation_scope_unsupported':
                 ('unsupported_automation_scope', 'Automation state or configuration could not be safely verified'),
+            'controlled_automation_trigger_unsupported':
+                ('unsupported_automation_trigger', 'An enabled automation is triggered by an entity in this '
+                 'selection; renaming it now would run that automation. Nothing was applied'),
         }.get(str(error), ('unsupported_selection', 'This selection cannot be verified for migration'))
         connection.send_error(message['id'], code, text)
     except Exception as error:

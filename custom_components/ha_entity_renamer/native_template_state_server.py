@@ -949,6 +949,10 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                if external_domains else {}),
             **({'previous': pc_previous, 'energy_original_physical': pc_energy_physical,
                 'population': self.powercalc_population.descriptors} if mixed_powercalc else {}))
+        from .native_template_yaml_server import _plain_idle_controlled, assert_controlled_trigger_scope
+        # Review refuses a controlled plan whose ORIGINAL automation triggers
+        # would observe the registry rename; apply and reverse recheck it.
+        assert_controlled_trigger_scope(self, 'forward', idle=_plain_idle_controlled(self))
         inputs = await self.preparations.create_native_inputs(own + '-original', baseline,
             composition=self.composition, hass=self.hass, guard=self._scope)
         self._scope()

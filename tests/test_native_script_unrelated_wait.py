@@ -1,10 +1,46 @@
-"""Selective Script root keeps unrelated real executions and refuses busy targets."""
+"""Controlled reload keeps unrelated real Script executions; busy targets are reloaded.
+
+Since 7b0b365 every plan that changes an Automation/Script uses
+ControlledReloadComposition: the reviewed reload may interrupt running
+executions after the explicit warning (README "Decide before writing",
+CHANGELOG 5.0.0). The retired selective ScriptTemplateState route, which
+refused busy targets, is no longer reachable for new plans.
+"""
 import asyncio
 import sys
 import unittest
 
 import test_native_template_mixed_yaml_server as mixed
 from native_script_wait_witness import NativeScriptWaitWitness
+
+
+def reload_permission_codes(module):
+    """Native writers that receive the reviewed reload permission."""
+    return (module('dependent_yaml_runtime').DependentYAMLRuntime.__init__.__code__,
+            module('native_automation_transition').NativeAutomationTransition.__init__.__code__)
+
+
+def observe_reload_permission(codes, hass, frame, observed):
+    """Read-only: record allow_running of a native writer built for this hass."""
+    local = frame.f_locals
+    if any(frame.f_code is code for code in codes) and local.get('hass') is hass:
+        observed.append((frame.f_code.co_qualname, local['allow_running']))
+        return True
+    return False
+
+
+def assert_controlled_reload(case, runtime, plan):
+    _, composition = runtime.preparations.resolve_composition(plan.native_inputs)
+    case.assertIs(type(composition),
+                  case.module('native_template_state_composition').ControlledReloadComposition)
+
+
+async def settle_task(task):
+    """Wait for a native service task without re-raising its own outcome."""
+    await asyncio.wait({task}, timeout=5)
+    if task.done() and not task.cancelled():
+        task.exception()
+    return task.done()
 
 
 @unittest.skipUnless(mixed.server.activation.fixture.fixtures.HAS_HA, 'actual pinned HA required')
@@ -23,15 +59,25 @@ class NativeScriptUnrelatedWaitTests(unittest.IsolatedAsyncioTestCase):
     async def test_unrelated_script_actual_wait_survives_full_forward_and_fresh_inverse(self):
         await self._wait_case(affected=False)
 
-    async def test_affected_script_actual_wait_refuses_before_operation_and_native_api(self):
+    async def test_affected_script_actual_wait_is_interrupted_by_reviewed_controlled_reload(self):
         await self._wait_case(affected=True)
 
-    async def test_legacy_reload_profile_busy_script_refuses_prepare_before_operation(self):
+    async def test_legacy_reload_profile_busy_unrelated_script_reviews_and_survives_controlled_reload(self):
         await self._wait_case(affected=False, legacy=True)
+
+    async def test_legacy_reload_profile_observing_trigger_refuses_review(self):
+        if not mixed.observing_trigger_refused_on_this_core():
+            self.skipTest('11.1 quiesces the trigger; 12.0b3 refuses the automation scope earlier')
+        runtime, mapping, _, _, original = await self.data(with_automation=True, trigger_to=None)
+        root = self.f.root
+        await mixed.assert_observing_trigger_refused(self, runtime, mapping,
+            protected={root / name: raw for name, raw in original.items()})
 
     async def _wait_case(self, *, affected, legacy=False):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
+        # The legacy automation trigger has a `to:` so it never observes the
+        # rename; the observing form is refused in Review (separate test).
         runtime, mapping, uuids, _, _ = await self.data(with_automation=legacy)
         hass, root = self.f.hass, self.f.root
         old = next(iter(mapping))
@@ -58,15 +104,20 @@ class NativeScriptUnrelatedWaitTests(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(hass.bus.async_listen(kind, lambda event: events.append(event.event_type)))
         witness = NativeScriptWaitWitness(hass, script)
         io = self.module('native_registry').NativeRegistryIO
-        code, calls = io.mutate.__code__, []
+        code, calls, permissions = io.mutate.__code__, [], []
+        permission_codes = reload_permission_codes(self.module)
         tool = next(index for index in range(6) if sys.monitoring.get_tool(index) is None)
         sys.monitoring.use_tool_id(tool, 'actual Script root native API count')
         def started(code_arg, offset):
-            actor = sys._getframe(1).f_locals.get('self')
+            frame = sys._getframe(1)
+            if observe_reload_permission(permission_codes, hass, frame, permissions):
+                return
+            actor = frame.f_locals.get('self')
             if actor.hass is hass:
                 calls.append(actor)
         sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, started)
-        sys.monitoring.set_local_events(tool, code, sys.monitoring.events.PY_START)
+        for observed in (code, *permission_codes):
+            sys.monitoring.set_local_events(tool, observed, sys.monitoring.events.PY_START)
         task = hass.async_create_task(hass.services.async_call('script', key, {}, blocking=True,
             context=Context()), 'actual native Script wait service', eager_start=False)
         def same_wait():
@@ -78,34 +129,55 @@ class NativeScriptUnrelatedWaitTests(unittest.IsolatedAsyncioTestCase):
         try:
             await asyncio.wait_for(witness.ready, 5)
             same_wait()
-            if affected or legacy:
-                with self.assertRaises((ValueError, self.module('transaction').Refused)):
-                    if legacy:
-                        await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
-                            guard=lambda: None, refresh=refresh)
-                    else:
-                        await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
+            if legacy:
+                # Review only: the controlled reload contract is admitted with
+                # no operation record and no native API; the run stays live.
+                review = await runtime.native_yaml_prepare(hass, mapping, actor_id='synthetic-admin',
+                    guard=lambda: None, refresh=refresh)
+                assert_controlled_reload(self, runtime, runtime.reviews[review['operation_id']].plan)
                 self.assertEqual(calls, [])
                 self.assertFalse(await runtime.journal.active())
+                same_wait()
+                result = await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
+                    actor_id='synthetic-admin', guard=lambda: None, refresh=refresh)
             else:
                 result = await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
-                self.assertEqual(result['state'], 'applied')
+            self.assertEqual(result['state'], 'applied')
+            self.assertTrue(permissions)
+            self.assertTrue(all(allowed is True for _, allowed in permissions), permissions)
+            if affected:
+                # The reviewed reload replaced the affected Script: its running
+                # execution was stopped and never reached its final step.
+                self.assertTrue(await settle_task(task))
+                self.assertTrue(witness.held['task'].done())
+                self.assertTrue(witness.held['handle'].cancelled())
+                self.assertIsNot(next(entity for entity in hass.data[DATA_INSTANCES]['script'].entities
+                                      if entity.unique_id == key).script, script)
+            else:
                 same_wait()
-                record = await runtime.journal.load(result['operation_id'])
-                step = record.plan.steps[-1]
-                change = self.module('prepared').decode_change(runtime.preparations.resolve(
-                    step.prepared_ref, runtime.preparations.plans[step.prepared_ref]['digest']))
-                native = self.module('yaml_runtime_observer')
-                observer = native.NativeYAMLRuntimeReadback(hass)
-                rows, _ = observer._projection('script')
-                self.assertIn(key, [row[0] for row in rows])
-                self.assertFalse(native._pending_native_work(hass, change.receipt.changed_domains))
+            record = await runtime.journal.load(result['operation_id'])
+            self.assertEqual(record.status, 'applied')
+            assert_controlled_reload(self, runtime, record.plan)
+            for previous, proposed in mapping.items():
+                self.assertEqual(self.f.entity.async_get(proposed).id, uuids[previous])
+                self.assertIsNone(self.f.entity.async_get(previous))
+            step = record.plan.steps[-1]
+            change = self.module('prepared').decode_change(runtime.preparations.resolve(
+                step.prepared_ref, runtime.preparations.plans[step.prepared_ref]['digest']))
+            native = self.module('yaml_runtime_observer')
+            observer = native.NativeYAMLRuntimeReadback(hass)
+            rows, _ = observer._projection('script')
+            self.assertIn(key, [row[0] for row in rows])
+            self.assertFalse(native._pending_native_work(hass, change.receipt.changed_domains))
+            if not affected:
+                # A running Script keeps the runtime position unresolved.
                 self.assertEqual(observer._sample(change), (self.module('transaction').Position.UNKNOWN, ()))
-                inverse = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
-                    guard=lambda: None, refresh=refresh)
-                self.assertEqual(inverse['state'], 'rolled_back')
-                self.assertEqual(len(calls), 2)
-            same_wait()
+            inverse = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
+                guard=lambda: None, refresh=refresh)
+            self.assertEqual(inverse['state'], 'rolled_back')
+            self.assertEqual(len(calls), 2)
+            if not affected:
+                same_wait()
             for previous, proposed in mapping.items():
                 self.assertEqual(self.f.entity.async_get(previous).id, uuids[previous])
                 self.assertIsNone(self.f.entity.async_get(proposed))
@@ -114,11 +186,13 @@ class NativeScriptUnrelatedWaitTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(events, ['script_wait_started'])
             self.assertFalse(runtime.operation_lock.locked())
         finally:
-            sys.monitoring.set_local_events(tool, code, 0)
+            for observed in (code, *permission_codes):
+                sys.monitoring.set_local_events(tool, observed, 0)
             sys.monitoring.register_callback(tool, sys.monitoring.events.PY_START, None)
             sys.monitoring.free_tool_id(tool)
             witness.close()
             hass.bus.async_fire('script_wait_release')
-            await asyncio.wait_for(asyncio.shield(task), 5)
+            self.assertTrue(await settle_task(task))
             await hass.async_block_till_done()
-        self.assertEqual(events, ['script_wait_started', 'script_wait_finished'])
+        self.assertEqual(events, ['script_wait_started'] if affected
+                         else ['script_wait_started', 'script_wait_finished'])

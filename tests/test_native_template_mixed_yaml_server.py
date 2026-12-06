@@ -133,6 +133,52 @@ class CompositeGuardThreadTests(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(server.activation.fixture.fixtures.HAS_HA, 'actual pinned HA required')
+async def assert_observing_trigger_refused(case, runtime, mapping, *, protected,
+                                           code='controlled_automation_trigger_unsupported', **prepare):
+    """Review of a controlled plan whose enabled automation state trigger has
+    no ``to:`` on a renamed ID refuses with the typed reason before any effect:
+    no file, registry, storage or journal change and no automation action.
+    Core 2026.11.1 instead quiesces that trigger (idle lifecycle) but refuses
+    a selected name change there (selected_names_mixed_lifecycle_unsupported)."""
+    from attr import asdict
+    hass = case.f.hass
+    actions = []
+    remove = hass.bus.async_listen('mixed_yaml_automation_result', actions.append)
+    try:
+        rows = {key: asdict(row) for key, row in case.f.entity.entities.items()}
+        async def refresh():
+            case.assertTrue(runtime.operation_lock.locked())
+        with case.assertRaisesRegex(case.module('transaction').Refused, r'\A' + code + r'\Z'):
+            await runtime.native_yaml_prepare(hass, mapping, actor_id='trigger-review',
+                guard=lambda: None, refresh=refresh, **prepare)
+        await hass.async_block_till_done()
+        case.assertEqual({key: asdict(row) for key, row in case.f.entity.entities.items()}, rows)
+        for path, raw in protected.items():
+            case.assertEqual(Path(path).read_bytes(), raw, path)
+        case.assertFalse(await runtime.journal.active())
+        case.assertFalse(runtime.operation_lock.locked())
+        case.assertEqual(actions, [], 'a refused review must not run an automation action')
+    finally:
+        remove()
+
+
+# Every value the fixture stimuli produce. A state trigger with this `to:` list
+# (plus RENAME_SAFE_FROM) still runs on ordinary value changes but never on
+# the controlled rename's removal (new_state None) or re-add (old_state None),
+# so the controlled route admits it forward and in reverse.
+# trigger_to=None keeps the original observing trigger that Review refuses
+# (controlled_automation_trigger_unsupported).
+RENAME_SAFE_TO = tuple(str(value) for value in range(100))
+# Ordinary reverse puts the original program back before HA re-adds the
+# original ID (old_state None), so the safe trigger also needs `from:`.
+RENAME_SAFE_FROM = RENAME_SAFE_TO + ('unknown', 'unavailable')
+
+
+def observing_trigger_refused_on_this_core():
+    from homeassistant.const import __version__
+    return __version__ in ('2025.6.0', '2026.10.2', '2026.10.4')
+
+
 class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     with_yaml = True
 
@@ -152,7 +198,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     module = server.NativeTemplateYAMLServerTests.module
     stimulus = server.NativeTemplateYAMLServerTests.stimulus
 
-    async def data(self, *, with_automation=True):
+    async def data(self, *, with_automation=True, trigger_to=RENAME_SAFE_TO):
         from homeassistant.config import async_hass_config_yaml
         from homeassistant.setup import async_setup_component
         # This helper sets up native data only (validate=False). It constructs
@@ -168,6 +214,12 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             '  triggers:\n'
             '  - trigger: state\n'
             '    entity_id: ' + old + '\n'
+            # A `to:` state never matches the rename's removal, so the
+            # controlled route admits it (see controlled_trigger_exposure).
+            + ('' if trigger_to is not RENAME_SAFE_TO else
+               '    from: ' + json.dumps(list(RENAME_SAFE_FROM)) + '\n')
+            + ('' if trigger_to is None else '    to: ' + json.dumps(list(trigger_to)
+               if type(trigger_to) is tuple else trigger_to) + '\n') +
             '  actions:\n'
             '  - event: mixed_yaml_automation_result\n'
             '    event_data:\n'
@@ -213,7 +265,12 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                                       lambda event: events.append(str(event.data['value'])))
         self.addCleanup(remove)
         native = self.module('native_automation_transition')
-        transition = native.NativeAutomationTransition(hass)
+        from homeassistant.const import __version__
+        # Core 2026.11.1 admits only the product's real call shapes: the idle
+        # lifecycle's explicit idle targets (NativeAutomationLifecycle) or the
+        # controlled route's allow_running=True with all automations.
+        scope = {'targets': ('mixed_source',)} if __version__ == '2026.11.1' else {}
+        transition = native.NativeAutomationTransition(hass, **scope)
         self.assertEqual(transition.enabled, (('mixed_source', enabled),))
         before_ids = {(key, row.id) for key, row in self.f.entity.entities.items()}
         await transition.quiesce()
@@ -243,7 +300,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, ['12'] if enabled else [])
         events.clear()
         # Fresh capability, same native source and original physical bytes.
-        reverse = native.NativeAutomationTransition(hass)
+        reverse = native.NativeAutomationTransition(hass, **scope)
         await reverse.quiesce()
         path.write_bytes(original['mixed_automations.yaml'])
         await reverse.stage()
@@ -411,6 +468,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         original_receipt = baseline.receipt_json
         await self.stimulus(13)
         await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
+        await hass.async_block_till_done()  # the event listener is a scheduled job
         self.assertEqual(events, ['13'])
         for old, new in mapping.items():
             self.assertEqual(self.f.entity.async_get(new).id, uuids[old])
@@ -424,6 +482,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored, composition)
         await self.stimulus(17)
         await hass.services.async_call('script', 'mixed_source', {}, blocking=True, context=Context())
+        await hass.async_block_till_done()  # the event listener is a scheduled job
         self.assertEqual(events, ['13', '17'])
         self.assertTrue(await history.verify(before))
         self.assertTrue(await history.verify(composition.consumer_history))
@@ -578,6 +637,14 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_source_change_in_detached_interval_never_succeeds(self):
         from attr import asdict
+        from homeassistant.const import __version__
+        if __version__ in ('2025.6.0', '2026.10.2', '2026.10.4'):
+            # Written for the idle quiesce lifecycle (detached automation,
+            # allow_running=False). These Cores take the reviewed controlled
+            # reload route instead (allow_running=True): a running action is
+            # interrupted by the reload after the explicit warning, see
+            # test_native_script_unrelated_wait.
+            self.skipTest('idle quiesce lifecycle is not used on this Core')
         runtime, mapping, _, _, original = await self.data()
         hass, root = self.f.hass, self.f.root
         entity, = hass.data['automation'].entities
@@ -611,6 +678,14 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_running_automation_action_refuses_before_effects(self):
         from attr import asdict
         from homeassistant.core import Context
+        from homeassistant.const import __version__
+        if __version__ in ('2025.6.0', '2026.10.2', '2026.10.4'):
+            # Written for the idle quiesce lifecycle (detached automation,
+            # allow_running=False). These Cores take the reviewed controlled
+            # reload route instead (allow_running=True): a running action is
+            # interrupted by the reload after the explicit warning, see
+            # test_native_script_unrelated_wait.
+            self.skipTest('idle quiesce lifecycle is not used on this Core')
         runtime, mapping, _, _, _ = await self.data()
         hass, root = self.f.hass, self.f.root
         path = root / 'mixed_automations.yaml'
@@ -644,6 +719,12 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_dependent_source_identity_refuses_before_effects(self):
         from attr import asdict
+        from homeassistant.const import __version__
+        if __version__ in ('2025.6.0', '2026.10.2', '2026.10.4'):
+            # These Cores pin the own-ID Script scope: moving the Script's own
+            # ID with its source is now admitted on the moving-Script cutover
+            # (test_native_own_id_root test_script_native_service_key_* cover it).
+            self.skipTest('own-ID Script scope is admitted on this Core')
         runtime, mapping, _, dependents, original = await self.data()
         hass, root = self.f.hass, self.f.root
         script_id = next(row[2] for row in dependents if row[0] == 'script')
@@ -651,14 +732,24 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         before = {key: asdict(row) for key, row in self.f.entity.entities.items()}
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
+        # Elsewhere (2026.11.x, 2026.12.0b3) the own-ID Script scope is not
+        # pinned and the plan is refused at that scope, before any effect.
         with self.assertRaisesRegex(self.module('transaction').Refused,
-                                    'dependent_source_identity_unsupported'):
+                                    r'\A(dependent_source_identity_unsupported|own_id_script_scope_unsupported)\Z'):
             await runtime.native_forward(hass, mapping, guard=lambda: None, refresh=refresh)
         self.assertEqual({key: asdict(row) for key, row in self.f.entity.entities.items()}, before)
         for path, raw in original.items():
             self.assertEqual((root / path).read_bytes(), raw)
         self.assertFalse(await runtime.journal.active())
         self.assertFalse(runtime.operation_lock.locked())
+
+    async def test_observing_trigger_refuses_controlled_review(self):
+        if not observing_trigger_refused_on_this_core():
+            self.skipTest('11.1 quiesces the trigger; 12.0b3 refuses the automation scope earlier')
+        runtime, mapping, _, _, original = await self.data(trigger_to=None)
+        root = self.f.root
+        await assert_observing_trigger_refused(self, runtime, mapping,
+            protected={root / name: raw for name, raw in original.items()})
 
     async def test_one_mapping_actual_dependents_forward_and_fresh_reverse(self):
         # Model installed /config under a 0755 parent using only owned fixture IO.
@@ -693,7 +784,15 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
                 actor_id='native-admin', guard=lambda: None, refresh=refresh)
         self.assertNotIn(review['operation_id'], runtime.reviews)
-        self.assertIsNone(await runtime.journal.load(review['operation_id']))
+        # Apply persists the operation before its first native step; the
+        # foreign source edit then ends it as a terminal prewrite refusal with
+        # every phase still pending (no effect, nothing to restore).
+        record = await runtime.journal.load(review['operation_id'])
+        if record is not None:
+            self.assertEqual((record.status, record.reason, record.direction, record.restore_attempted),
+                             ('refused', 'prewrite_refused', 'forward', False))
+            self.assertEqual(set(record.phases), {'pending'})
+        self.assertFalse(await runtime.journal.active())
         self.assertEqual({key: asdict(row) for key, row in self.f.entity.entities.items()}, before)
         for name, raw in edited.items():
             self.assertEqual((root / name).read_bytes(), raw)
@@ -826,8 +925,13 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def _mixed_flow(self, *, retained=False):
         from homeassistant.core import Context
+        from homeassistant.const import __version__
         from homeassistant.helpers.entity_platform import async_get_platforms
-        runtime, mapping, uuids, dependents, original = await self.data()
+        # Only 11.1 quiesces an observing trigger (idle lifecycle); elsewhere
+        # Review refuses it (test_observing_trigger_refuses_controlled_review),
+        # so the positive flow uses a `to:` trigger that never sees the rename.
+        runtime, mapping, uuids, dependents, original = await self.data(
+            trigger_to=None if __version__ == '2026.11.1' else RENAME_SAFE_TO)
         hass, root = self.f.hass, self.f.root
         foreign = foreign_listener = None
         foreign_events = []
@@ -965,9 +1069,13 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         lifecycle = self.module('native_automation_lifecycle')
         prefix_type = self.module('native_automation_program_composition').AutomationTemplateStateComposition
         is_prefix = type(composition) is prefix_type
-        if is_prefix:
-            # Prefix transport uses the registry/YAML chain itself; it never
-            # creates the outer quiesce/stage/restore lifecycle receipts.
+        # Only Core 2026.11.1's idle quiesce lifecycle writes the outer
+        # quiesce/stage/restore receipts. The prefix transport and the
+        # controlled reload route (every other Core) leave the registry/YAML
+        # receipt chain as their required forward evidence.
+        controlled = self.module('native_template_state_composition').ControlledReloadComposition
+        chain_receipts = is_prefix or (type(composition) is controlled and __version__ != '2026.11.1')
+        if chain_receipts:
             receipt_id = self.module('native_registry_receipts')._event_id
             chain_id = receipt_id(['root', result['operation_id'], result['fingerprint']])
             missing_rows = tuple((kind, receipt_id([chain_id, 'receipt', index, 'forward']))
@@ -982,7 +1090,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(missing_required_receipt=missing):
                 damaged = json.loads(receipt_bytes)
                 removed = damaged['data']['events'].pop(key)
-                if is_prefix:
+                if chain_receipts:
                     self.assertEqual(removed['payload']['kind'], missing)
                 try:
                     # Deliberate owned fixture loss, never a recovery permission.
@@ -991,20 +1099,25 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
                         result['fingerprint'], guard=lambda: None, refresh=refresh)
                     self.assertFalse(inspected['eligible'], 'missing required forward evidence must not authorize recovery')
                     self.assertNotEqual(inspected['state'], 'applied')
-                    if is_prefix:
+                    if chain_receipts:
                         self.assertEqual((inspected['state'], inspected['reason']),
                                          ('UNKNOWN', 'recovery_unproven'))
-                    if not is_prefix:
+                    if not chain_receipts:
+                        # The idle lifecycle's missing completed/stage receipt
+                        # leaves the applied operation unproven, which blocks
+                        # any new plan. A receipt-chain route (prefix, controlled
+                        # reload) keeps a proven applied journal record; its
+                        # missing receipt blocks recovery and reverse (below).
                         second_mapping = {new: new + '_next' for new in mapping.values()}
                         with self.assertRaises(self.module('transaction').Refused):
                             await runtime.native_forward(hass, second_mapping,
                                 guard=lambda: None, refresh=refresh)
                     error_type = (self.module('native_registry_receipts').RegistryReceiptError
-                                  if is_prefix else self.module('transaction').Refused)
+                                  if chain_receipts else self.module('transaction').Refused)
                     with self.assertRaises(error_type) as refusal:
                         await runtime.native_yaml_reverse(hass, result['operation_id'],
                             result['fingerprint'], guard=lambda: None, refresh=refresh)
-                    if is_prefix:
+                    if chain_receipts:
                         reason = {'registry_receipt': 'registry_receipt_unresolved_chain_fork',
                                   'yaml_receipt': 'registry_receipt_unknown_unresolved_intent'}[missing]
                         self.assertIs(type(refusal.exception), error_type)

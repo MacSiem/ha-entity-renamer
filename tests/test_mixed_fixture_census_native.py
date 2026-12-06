@@ -95,7 +95,9 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         print('PRIVATE_AUTH_NATIVE_BASELINE_AND_FOREIGN_EDIT_OK', flush=True)
 
     async def test_census_bound_to_ordinary_forward_and_fresh_inverse(self):
-        runtime, mapping, uuids, _, _ = await self.data()
+        # `to:` keeps the fixture automation from observing the rename (Review
+        # refuses the observing shape: controlled_automation_trigger_unsupported).
+        runtime, mapping, uuids, _, _ = await self.data(trigger_to=mixed.RENAME_SAFE_TO)
         hass, root = self.f.hass, self.f.root
         old, new = next(iter(mapping.items()))
         from homeassistant.helpers import area_registry, floor_registry, label_registry
@@ -244,11 +246,11 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
             directory.mkdir(parents=True, exist_ok=True)
             (directory / 'outside-census.json').write_text(json.dumps(result, sort_keys=True, indent=2))
 
-    async def _fixture_with_dashboard(self, *, custom=False, named=False):
+    async def _fixture_with_dashboard(self, *, custom=False, named=False, trigger_to=mixed.RENAME_SAFE_TO):
         from homeassistant.config import async_hass_config_yaml
         from homeassistant.components.lovelace.const import LOVELACE_DATA
         from homeassistant.setup import async_setup_component
-        runtime, mapping, uuids, _, original = await self.data()
+        runtime, mapping, uuids, _, original = await self.data(trigger_to=trigger_to)
         hass, root = self.f.hass, self.f.root
         source = next(iter(mapping))
         boards = root / 'boards'
@@ -326,7 +328,11 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
             (directory / 'census.json').write_text(json.dumps(result, sort_keys=True, indent=2))
 
     async def test_generic_custom_dashboard_native_review_receipt_and_unchanged_peer(self):
-        runtime, mapping, uuids, dashboard = await self._fixture_with_dashboard(custom=True, named=True)
+        # A `to:` trigger never sees the rename, so the controlled route admits
+        # it; the observing (no `to:`) shape is refused in Review, see
+        # test_mixed_same_source_name_and_id_observing_trigger_refuses_review.
+        runtime, mapping, uuids, dashboard = await self._fixture_with_dashboard(
+            custom=True, named=True, trigger_to=mixed.RENAME_SAFE_TO)
         hass, root = self.f.hass, self.f.root
         old, new = next(iter(mapping.items()))
         from homeassistant.components.lovelace.const import LOVELACE_DATA
@@ -382,7 +388,9 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         diagnostics = mixed.native_diagnostics(self.module)
         diagnostics.__enter__()
         self.addCleanup(diagnostics.__exit__, None, None, None)
-        runtime, mapping, uuids, dashboard = await self._fixture_with_dashboard(named=True)
+        # `to:` keeps the fixture automation from observing the rename.
+        runtime, mapping, uuids, dashboard = await self._fixture_with_dashboard(
+            named=True, trigger_to=mixed.RENAME_SAFE_TO)
         hass, root = self.f.hass, self.f.root
         old, new = next(iter(mapping.items()))
         named_id, named_uuid = self.identities[('sensor', 'scope-value')]
@@ -643,18 +651,99 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(Path(dashboard._store.path).read_bytes(), before)
         self.assertEqual(dashboard._data['config'], foreign)
 
-    async def test_mixed_same_source_name_and_id_refuses_before_effect(self):
-        runtime, mapping, _, dashboard = await self._fixture_with_dashboard()
-        hass, root = self.f.hass, self.f.root
+    async def test_mixed_same_source_name_and_id_observing_trigger_refuses_review(self):
+        if not mixed.observing_trigger_refused_on_this_core():
+            self.skipTest('11.1 quiesces the trigger; 12.0b3 refuses the automation scope earlier')
+        runtime, mapping, _, dashboard = await self._fixture_with_dashboard(trigger_to=None)
+        root = self.f.root
         old = next(iter(mapping))
+        protected = {root / name: (root / name).read_bytes() for name in
+                     ('configuration.yaml', 'template.yaml', 'mixed_automations.yaml',
+                      'mixed_scripts.yaml', 'boards/r8-map.yaml')}
+        protected[Path(dashboard._store.path)] = Path(dashboard._store.path).read_bytes()
+        await mixed.assert_observing_trigger_refused(self, runtime, mapping, protected=protected,
+            entity_names={old: 'Same source name'})
+
+    async def _idle_name_change_refused(self, trigger_to):
+        # Core 2026.11.1 takes the idle lifecycle for this plan; its check_live
+        # cannot confirm the automations after a registry write that also
+        # changes the name, so Review refuses it before any effect, for the
+        # observing and the `to:` trigger alike.
+        from homeassistant.const import __version__
+        if __version__ != '2026.11.1':
+            self.skipTest('idle lifecycle is exact to Core 2026.11.1')
+        runtime, mapping, _, dashboard = await self._fixture_with_dashboard(trigger_to=trigger_to)
+        root = self.f.root
+        old = next(iter(mapping))
+        protected = {root / name: (root / name).read_bytes() for name in
+                     ('configuration.yaml', 'template.yaml', 'mixed_automations.yaml',
+                      'mixed_scripts.yaml', 'boards/r8-map.yaml')}
+        protected[Path(dashboard._store.path)] = Path(dashboard._store.path).read_bytes()
+        await mixed.assert_observing_trigger_refused(self, runtime, mapping, protected=protected,
+            code='selected_names_mixed_lifecycle_unsupported', entity_names={old: 'Same source name'})
+
+    async def test_mixed_same_source_name_and_id_idle_observing_refuses_review_on_core_11_1(self):
+        await self._idle_name_change_refused(None)
+
+    async def test_mixed_same_source_name_and_id_idle_to_trigger_refuses_review_on_core_11_1(self):
+        await self._idle_name_change_refused(mixed.RENAME_SAFE_TO)
+
+    async def test_mixed_same_source_name_and_id_controlled_reload_review_apply_and_inverse(self):
+        from homeassistant.const import __version__
+        if __version__ == '2026.11.1':
+            self.skipTest('11.1 refuses this name change in Review (idle lifecycle), see the test above')
+        # Since 7b0b365 a name+ID change of the same source is admitted on the
+        # ControlledReloadComposition route (native_template_state_server
+        # 'selected_names_mixed_lifecycle_unsupported' gate allows it with
+        # controlled_reload); it is no longer refused before effect. The
+        # automation trigger has a `to:` so it never observes the rename;
+        # the observing form is refused in Review (next test).
+        runtime, mapping, uuids, dashboard = await self._fixture_with_dashboard(trigger_to=mixed.RENAME_SAFE_TO)
+        hass, root = self.f.hass, self.f.root
+        old, new = next(iter(mapping.items()))
+        original_name = self.f.entity.async_get(old).name
         original = await self._flush_documents()
         storage = Path(dashboard._store.path).read_bytes()
-        source = (root / 'boards/r8-map.yaml').read_bytes()
+        files = {name: (root / name).read_bytes() for name in
+                 ('configuration.yaml', 'template.yaml', 'mixed_automations.yaml',
+                  'mixed_scripts.yaml', 'boards/r8-map.yaml')}
+        controlled = self.module('native_template_state_composition').ControlledReloadComposition
+        def map_entities():
+            stored = json.loads(Path(dashboard._store.path).read_bytes())
+            return stored['data']['config']['views'][0]['cards'][0]['entities']
+        self.assertEqual(map_entities(), [old])
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
-        with self.assertRaises((ValueError, self.module('transaction').Refused)):
-            await runtime.native_yaml_prepare(hass, mapping, entity_names={old: 'Same source name'},
-                actor_id='same-source-negative', guard=lambda: None, refresh=refresh)
+        review = await runtime.native_yaml_prepare(hass, mapping, entity_names={old: 'Same source name'},
+            actor_id='same-source-review', guard=lambda: None, refresh=refresh)
+        _, composition = runtime.preparations.resolve_composition(
+            runtime.reviews[review['operation_id']].plan.native_inputs)
+        self.assertIs(type(composition), controlled)
+        # The review itself has no effect.
         self.assertEqual(await self._flush_documents(), original)
         self.assertEqual(Path(dashboard._store.path).read_bytes(), storage)
-        self.assertEqual((root / 'boards/r8-map.yaml').read_bytes(), source)
+        for name, contents in files.items():
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assertFalse(await runtime.journal.active())
+        result = await runtime.native_yaml_apply(hass, review['operation_id'], review['fingerprint'],
+            actor_id='same-source-review', guard=lambda: None, refresh=refresh)
+        self.assertEqual(result['state'], 'applied')
+        record = await runtime.journal.load(result['operation_id'])
+        self.assertEqual(record.status, 'applied')
+        _, composition = runtime.preparations.resolve_composition(record.plan.native_inputs)
+        self.assertIs(type(composition), controlled)
+        row = self.f.entity.async_get(new)
+        self.assertEqual((row.id, row.name), (uuids[old], 'Same source name'))
+        self.assertIsNone(self.f.entity.async_get(old))
+        self.assertIn(new.encode(), (root / 'boards/r8-map.yaml').read_bytes())
+        self.assertEqual(map_entities(), [new])
+        inverse = await runtime.native_yaml_reverse(hass, result['operation_id'], result['fingerprint'],
+            guard=lambda: None, refresh=refresh)
+        self.assertEqual(inverse['state'], 'rolled_back')
+        row = self.f.entity.async_get(old)
+        self.assertEqual((row.id, row.name), (uuids[old], original_name))
+        self.assertIsNone(self.f.entity.async_get(new))
+        for name, contents in files.items():
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assertEqual(map_entities(), [old])
+        self.assertFalse(runtime.operation_lock.locked())

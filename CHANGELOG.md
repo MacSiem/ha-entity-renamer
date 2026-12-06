@@ -30,6 +30,20 @@
   that uses the renamed entity, review now says so (automation state or
   configuration could not be safely verified) instead of a generic
   "review could not be verified" error. Nothing is written in either case.
+- Review now refuses a rename when an enabled automation is triggered by one
+  of the selected entities in a way that the rename itself would set off (for
+  example a state trigger without a `to:` state), because renaming would run
+  that automation. Nothing is written. To go ahead, turn off the automations
+  that use these entities as a trigger, do the rename, then turn them back on.
+  On Home Assistant 2026.11.1 an ID-only rename of a single entity can go
+  ahead with such automations left on, because they are paused during the
+  rename; there, the same rename that also changes the entity's name is
+  refused at Review ("This selection cannot be verified for migration")
+  instead of stopping partway through the apply.
+- A rename that touches an automation state trigger with `for:` is refused at
+  Review when the plan needs a controlled reload ("This selection cannot be
+  verified for migration"), because the reload restarts the automation and its
+  `for:` timer cannot yet be verified or carried over. Nothing is written.
 - Prepare an administrator-reviewed, server-owned plan for recognized registry
   and dependency changes. The full card and backend are packaged as one integration; the public
   4.6.1 Dashboard plugin remains the released baseline. The compatibility card

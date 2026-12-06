@@ -3496,7 +3496,7 @@ class HAEntityRenamer extends HTMLElement {
       m.stage = 'review';
     } catch (error) {
       if (!this._migrationCurrent(m)) return;
-      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_config_entry', 'unsupported_script_state_trigger'].includes(error?.code) ? error.code : null;
+      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_automation_trigger', 'unsupported_config_entry', 'unsupported_script_state_trigger'].includes(error?.code) ? error.code : null;
       if (m.refusalCode === 'unsupported_config_entry') {
         try {
           const parsed = JSON.parse(error.message);
@@ -3732,6 +3732,8 @@ class HAEntityRenamer extends HTMLElement {
         ? this._migrationText('Manually check the configuration entry and its entity references.', 'Ręcznie sprawdź wpis konfiguracji i jego odwołania do encji.')
         : m.refusalCode === 'unsupported_automation_scope'
           ? this._migrationText('Manually check the automation configuration and its entity references.', 'Ręcznie sprawdź konfigurację automatyzacji i jej odwołania do encji.')
+        : m.refusalCode === 'unsupported_automation_trigger'
+          ? this._migrationText('Temporarily turn off the automations whose triggers use these entities, rename, then turn them back on.', 'Tymczasowo wyłącz automatyzacje, których wyzwalacze używają tych encji, zmień nazwy, a potem włącz je ponownie.')
           : m.refusalCode === 'unsupported_template_reference' || m.refusalCode === 'unsupported_template_family'
             ? this._migrationText('Manually check the Template configuration and its entity references.', 'Ręcznie sprawdź konfigurację Template i jej odwołania do encji.')
             : m.refusalCode === 'unsupported_powercalc_scope'
@@ -3779,6 +3781,7 @@ class HAEntityRenamer extends HTMLElement {
     const body = inverse ? this._migrationText('Confirm only the inverse changes below for this current operation. Other operations are excluded.', 'Potwierdź wyłącznie poniższe zmiany odwrotne bieżącej operacji. Inne operacje są wykluczone.') : m.stage === 'preparing' ? this._migrationText('Preparing server review…', 'Przygotowywanie przeglądu na serwerze…')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_script_state_trigger' ? this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely. Nothing was applied.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_scope' ? this._migrationText('Automation state or configuration could not be safely verified. Nothing was applied.', 'Nie można bezpiecznie sprawdzić stanu lub konfiguracji automatyzacji. Niczego nie zastosowano.')
+      : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_trigger' ? this._migrationText('An enabled automation is triggered by an entity in this selection. Renaming it now would run that automation. Nothing was applied.', 'Włączona automatyzacja jest wyzwalana przez encję z tego wyboru. Zmiana nazwy teraz uruchomiłaby tę automatyzację. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_config_entry' ? this._migrationText('A configuration entry has a reference or dynamic expression that cannot be safely migrated. Nothing was applied.', 'Wpis konfiguracji zawiera odwołanie lub wyrażenie dynamiczne, którego nie można bezpiecznie przenieść. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_powercalc_scope' ? this._migrationText('Powercalc is loaded and its dependencies cannot be verified for this plan. Nothing was applied.', 'Powercalc jest załadowany i nie można sprawdzić jego zależności dla tego planu. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_template_reference' ? this._migrationText('A Template reference could not be safely interpreted. Nothing was applied.', 'Nie można bezpiecznie rozpoznać odwołania Template. Niczego nie zastosowano.')

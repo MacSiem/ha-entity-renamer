@@ -259,6 +259,9 @@ The public 4.6.1 release does not automatically migrate dependencies.
 **Do I need to restart Home Assistant after a rename?**
 A plan may require an integration reload. A reload can interrupt running
 automations or scripts; inspect the plan and check the affected behavior afterward.
+A rename that touches an automation state trigger with `for:` is refused at Review
+when the plan needs this reload, because the reload restarts the automation and its
+`for:` timer cannot yet be verified or carried over. Nothing is written.
 A routine Core restart is not implied by every rename.
 
 **Does this send data anywhere?**

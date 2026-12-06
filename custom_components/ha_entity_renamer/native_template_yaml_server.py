@@ -76,6 +76,96 @@ def _plain_idle_controlled(session):
             and 'powercalc' not in session.hass.config.components)
 
 
+def _trigger_strings(value):
+    if type(value) is str:
+        yield value
+    elif type(value) is dict:
+        for key, item in value.items():
+            yield from _trigger_strings(key)
+            yield from _trigger_strings(item)
+    elif type(value) in (list, tuple, set, frozenset):
+        for item in value:
+            yield from _trigger_strings(item)
+    else:
+        text = getattr(value, 'template', None)
+        if type(text) is str:
+            yield text
+
+
+def controlled_trigger_exposure(hass, removed, added, *, restores_program=False):
+    """Enabled automations whose ORIGINAL trigger observes this registry rename.
+
+    A controlled reload renames registry rows while every automation still
+    runs its original program. HA re-adds a renamed entity: the old ID sees
+    new_state None and the new ID sees old_state None. A state trigger without
+    ``to`` (or any trigger naming the new ID or a templated reference) then
+    runs its action. Only the idle quiesce lifecycle detaches such triggers
+    first; every other controlled plan must refuse before any effect.
+
+    An ordinary reverse (``restores_program``) puts the original program back
+    before HA re-adds the original IDs: a trigger that now names a removed ID
+    then names an added one and sees old_state None, so it runs unless it has
+    a ``from`` state.
+    """
+    import re
+    from homeassistant.helpers.entity_component import DATA_INSTANCES
+    component = hass.data.get(DATA_INSTANCES, {}).get('automation')
+    if component is None:
+        return ()
+    removed, added = frozenset(removed), frozenset(added)
+    def mentions(texts, ids):
+        return any(re.search(r'(?<![\w.])' + re.escape(key) + r'(?![\w])', text)
+                   for text in texts for key in ids)
+    exposed = set()
+    for entity in component.entities:
+        if entity._is_enabled is not True and entity._async_detach_triggers is None:
+            continue
+        for config in entity._trigger_config:
+            texts = tuple(_trigger_strings(config))
+            if config.get('platform') == 'state':
+                keys = config.get('entity_id') or ()
+                keys = {keys} if type(keys) is str else set(keys)
+                hit = bool(keys & added) or (bool(keys & removed) and (
+                    config.get('to') is None or restores_program and config.get('from') is None))
+            else:
+                hit = mentions(texts, removed | added)
+            if hit:
+                exposed.add(entity.entity_id)
+    return tuple(sorted(exposed))
+
+
+def assert_controlled_trigger_scope(session, direction, *, idle):
+    """Refuse a controlled plan whose live triggers would observe the rename."""
+    if not _controlled_reload(session.composition):
+        return
+    if idle:
+        # The 2026.11.1 idle lifecycle cannot confirm the detached automations
+        # after a registry write that also changes a selected name: check_live
+        # fails mid-effect and the UNKNOWN record cannot be saved. Such a plan
+        # is refused here, before the operation record and every effect.
+        if getattr(session, 'entity_names', None) or getattr(session, 'device_names', None):
+            raise Refused('selected_names_mixed_lifecycle_unsupported')
+        return
+    from .controlled_script_composition import is_controlled_script
+    # A moving Script's own state observers are suspended by the controlled
+    # Script cutover under its registry intent; every other row is not.
+    cutover = is_controlled_script(session.composition)
+    changes = [change for change in session.registry_changes
+               if not (cutover and change.kind == 'entity'
+                       and (change.before or {}).get('platform') == 'script')]
+    pairs = [(old, new) for change in changes
+             for old, new in (change.mapping or {}).items()]
+    if direction != 'forward':
+        pairs = [(new, old) for old, new in pairs]
+    removed = {old for old, _ in pairs}
+    added = {new for _, new in pairs}
+    removed.update(change.identity for change in changes
+                   if change.kind == 'entity' and type(change.identity) is str)
+    if controlled_trigger_exposure(session.hass, removed, added,
+                                   restores_program=direction != 'forward'):
+        raise Refused('controlled_automation_trigger_unsupported')
+
+
 def _script_prefix_composition(value):
     from .native_script_program_composition import ScriptTemplateStateComposition
     from .native_automation_program_composition import AutomationTemplateStateComposition
@@ -781,6 +871,8 @@ class NativeTemplateYAMLServer:
         await self._common(False, initial=True)
         from .controlled_script_composition import ControlledScriptComposition, is_controlled_script
         idle_controlled = _plain_idle_controlled(self)
+        # Read-only, before the operation record and every native effect.
+        assert_controlled_trigger_scope(self, 'forward', idle=idle_controlled)
         if (not idle_controlled and _controlled_reload(self.composition) and (('automation' in self.receipt.changed_domains
                 or (is_controlled_script(self.composition) and self.hass.data.get('automation') is not None)
                 or any(change.mapping and change.before.get('platform') == 'automation'
@@ -1276,6 +1368,10 @@ class NativeTemplateYAMLServer:
                 self.plan.fingerprint, 'forward', 'root')) is not None
             _need(not has_root or idle_controlled, 'automation_lifecycle_scope_unsupported')
             idle_controlled = has_root and idle_controlled
+        if not prefix and not getattr(self, 'complete_unknown_recovery', False):
+            # An ordinary reverse refuses before effect; recovery of an
+            # uncertain record is never blocked by this scope check.
+            assert_controlled_trigger_scope(self, 'rollback', idle=idle_controlled)
         if (not idle_controlled and _controlled_reload(self.composition) and (('automation' in self.receipt.changed_domains
                 or (is_controlled_script(self.composition) and self.hass.data.get('automation') is not None)
                 or any(change.mapping and change.before.get('platform') == 'automation'
