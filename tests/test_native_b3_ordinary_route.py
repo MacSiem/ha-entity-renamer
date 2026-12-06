@@ -2,6 +2,9 @@
 import unittest
 import test_native_template_yaml_server as fixture
 
+# 2026.12.0 uses the 2026.12.0b3 profile (core_profile.ALIASES).
+B3_PROFILE = ('2026.12.0b3', '2026.12.0')
+
 
 class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
     async def _before_start(self, hass, root):
@@ -12,7 +15,7 @@ class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
         from homeassistant.const import __version__
         from homeassistant.helpers.recorder import async_initialize_recorder
         from homeassistant.setup import async_setup_component
-        self.assertEqual(__version__, '2026.12.0b3')
+        self.assertIn(__version__, B3_PROFILE)
         async_initialize_recorder(hass)
         self.assertTrue(await async_setup_component(hass, 'recorder', {'recorder': {
             'db_url': 'sqlite:///' + str(root / 'fixture.db'), 'commit_interval': 0,
@@ -29,7 +32,7 @@ class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):
 
     async def test_b3_review_apply_fresh_inverse(self):
         from homeassistant.const import __version__
-        self.assertEqual(__version__, "2026.12.0b3")
+        self.assertIn(__version__, B3_PROFILE)
         runtime, mapping, uuids, original = await self.data(variant='sensor')
         hass = self.f.hass
         self.assertNotIn('powercalc', hass.config.components)
