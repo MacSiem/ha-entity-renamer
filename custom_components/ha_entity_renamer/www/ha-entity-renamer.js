@@ -1069,11 +1069,11 @@ pre {
 const _LOCAL_INTRO_KEY = 'ha-intro-dismissed-ha-entity-renamer';
 const _LOCAL_INTRO = {
   headline: "Bulk-rename HA entities + friendly names.",
-  steps: ["Pick an entity and preview its new ID or friendly name.","Bulk pattern: sensor.old_* → sensor.new_*.","Review affected references and update dashboards or automations manually."]
+  steps: ["Pick an entity and preview its new ID or friendly name.","Bulk pattern: sensor.old_* → sensor.new_*.","Review the plan before applying: recognised references are updated together with the rename. If a reference cannot be updated safely, the review explains why and nothing is changed."]
 };
 const _LOCAL_INTRO_PL = {
   headline: 'Masowa zmiana identyfikatorów encji i ich nazw.',
-  steps: ['Wybierz encję i ustaw nowy identyfikator.', 'Zmiana prefiksu: sensor.old_* → sensor.new_*.', 'Sprawdź i w razie potrzeby popraw odwołania w dashboardach Lovelace.']
+  steps: ['Wybierz encję i ustaw nowy identyfikator.', 'Zmiana prefiksu: sensor.old_* → sensor.new_*.', 'Przed zastosowaniem sprawdź plan: rozpoznane odwołania są aktualizowane razem ze zmianą nazwy. Jeśli odwołania nie da się bezpiecznie zaktualizować, przegląd wyjaśnia dlaczego i niczego nie zmienia.']
 };
 const _LOCAL_SUPPORT_KEY = 'ha-entity-renamer-support-dismissed';
 const _LOCAL_DONATE_HTML = '<div class="donate-section" data-source="own-card" style="margin:8px 0 0;padding:4px 0;background:none;border:0;box-shadow:none;min-height:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-direction:row;justify-content:flex-start;text-align:left"><a href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--secondary-text-color,#64748b);font-weight:400;text-decoration:underline">Optional support for HA Tools</a><button type="button" class="support-dismiss" aria-label="Dismiss support link" style="margin-left:auto;padding:2px 6px;min-height:0;line-height:1;border:0;background:none;color:var(--secondary-text-color,#64748b);cursor:pointer">×</button></div>';
