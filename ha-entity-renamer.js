@@ -1399,8 +1399,9 @@ class HAEntityRenamer extends HTMLElement {
     return _RENAMER_TABS.filter(tab => configured.includes(tab) || tab === this._activeTab);
   }
   _bridgeNoticePreference() {
+    // Only administrators can install the integration, so only they see the notice.
     const id = this._hass?.user?.id;
-    if (typeof id !== 'string' || !id.trim()) return null;
+    if (this._hass?.user?.is_admin !== true || typeof id !== 'string' || !id.trim()) return null;
     const key = 'ha-entity-renamer-migration-notice-v2:' + encodeURIComponent(JSON.stringify([location.origin, id]));
     if (!this._bridgeNotice || this._bridgeNotice.key !== key) {
       let dismissed = false;

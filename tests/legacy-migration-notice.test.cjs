@@ -42,3 +42,13 @@ test('Polish notice follows language and remains independent of help settings',(
   f.card._hass={...f.card._hass,user:null};f.card.render();assert.equal(f.root.querySelector('.bridge-notice'),null);
  }finally{f.dom.window.close();}
 });
+test('notice and reopen button are shown to administrators only',()=>{
+ const f=fixture();try{
+  f.card.render();assert.ok(f.root.querySelector('.bridge-notice'));
+  for(const user of [{id:'first',is_admin:false},{id:'first'},{id:'',is_admin:true},null]){
+   f.card._hass={...f.card._hass,user};f.card._bridgeNotice=null;f.card.render();
+   assert.equal(f.root.querySelector('.bridge-notice'),null);assert.equal(f.root.querySelector('#bridgeNoticeOpen'),null);
+  }
+  f.card._hass={...f.card._hass,user:{id:'first',is_admin:true}};f.card.render();assert.ok(f.root.querySelector('.bridge-notice'));
+ }finally{f.dom.window.close();}
+});
