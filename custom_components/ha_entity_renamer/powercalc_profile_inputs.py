@@ -454,6 +454,23 @@ def read_bundle(root):
         os.close(fd)
 
 
+def _core_version():
+    """Core profile (core_profile.py).
+
+    The isolated checker loads this module from its file without a package,
+    so a relative import is unavailable there.
+    """
+    if __package__:
+        from .core_profile import __version__
+        return __version__
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_renamer_profile_inputs_core_profile', Path(__file__).with_name('core_profile.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.__version__
+
+
 async def compile_closed_graph(hass, checked, root, *, with_bindings=False):
     """Called ONLY by the isolated ORIGINAL worker, never by live observers."""
     from custom_components.powercalc.power_profile.error import LibraryError
@@ -475,7 +492,7 @@ async def compile_closed_graph(hass, checked, root, *, with_bindings=False):
     bundle = read_bundle(root)
     # Core 11's entity registry derives disabled_by from real config entries.
     # This runs only in the isolated staged checker, never in the live runtime.
-    from .core_profile import __version__
+    __version__ = _core_version()
     if __version__ in ('2026.11.0', '2026.11.1'):
         from homeassistant.config_entries import ConfigEntries
         need(hass.config_entries is None, 'checker_config_entries_already_initialized')
