@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.6.2 (2026-12-06)
+
+- Add a dismissible, reopenable migration notice and guide for the planned
+  move to one Integration package. The existing card and registry workflow
+  continue unchanged; no migration action is required now.
+- State that the current Dashboard installation and card continue to work
+  during the transition. After that transition, the Dashboard listing will be
+  withdrawn from the HACS catalogue and Entity Renamer will be supplied as one
+  Integration containing the card and backend.
+- Direct administrators to make a full Home Assistant backup and follow the
+  migration guide when the next Entity Renamer HACS update appears; verified
+  migration steps will be published before that update.
+
+
 ## 4.6.1 (2026-10-29)
 
 - Remove change-plan import and its registry-preview panel. Keep the existing device/entity browsing, editable names/IDs, queue, impact review, confirmation and history workflows.
