@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 from dataclasses import dataclass
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import stat
 import sys
 import tempfile
@@ -506,6 +508,29 @@ async def _settled_executor(hass, function, *args):
     return result
 
 
+def _make_private_stage(scratch):
+    stage = Path(tempfile.mkdtemp(prefix='renamer-validation-', dir=scratch))
+    (stage / 'before').mkdir(mode=0o700)
+    (stage / 'after').mkdir(mode=0o700)
+    return stage
+
+
+@contextlib.asynccontextmanager
+async def _private_stage(hass, scratch):
+    """Private scratch directory created and removed outside the event loop."""
+    stage = await _settled_executor(hass, _make_private_stage, scratch)
+    try:
+        yield stage
+    finally:
+        await _settled_executor(hass, shutil.rmtree, stage)
+
+
+def _stage_template_entry_candidate(before, after, candidate, version, change):
+    document = candidate((before / '.storage/core.config_entries').read_bytes(), version, change)
+    (after / '.storage/core.config_entries').write_text(
+        json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
+
+
 def _write_private_request(path, encoded):
     path.write_text(encoded)
     path.chmod(0o600)
@@ -598,10 +623,8 @@ async def _async_validate_proposed(hass, plan, scratch_parent, *, timeout=120, w
     if scratch == root or root in scratch.parents:
         raise YAMLValidationError('scratch_must_be_outside_config')
     try:
-        with tempfile.TemporaryDirectory(prefix='renamer-validation-', dir=scratch) as stage:
+        async with _private_stage(hass, scratch) as stage:
             before, after = Path(stage) / 'before', Path(stage) / 'after'
-            before.mkdir(mode=0o700)
-            after.mkdir(mode=0o700)
             staged = await _settled_executor(hass, _stage, root, plan, before, after,
                                              with_sources, native_helpers, registry_only_template, dashboard_yaml,
                                              dashboard_storage, mixed_powercalc)
@@ -609,10 +632,8 @@ async def _async_validate_proposed(hass, plan, scratch_parent, *, timeout=120, w
                 from .core_profile import __version__
                 from .controlled_template_entry_candidate import candidate
                 from .prepared import decode_change
-                path = after / '.storage/core.config_entries'
-                document = candidate((before / '.storage/core.config_entries').read_bytes(),
-                                     __version__, decode_change(native_helpers[0][2]))
-                path.write_text(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
+                await _settled_executor(hass, _stage_template_entry_candidate, before, after,
+                                        candidate, __version__, decode_change(native_helpers[0][2]))
             if dashboard_yaml is not None:
                 dashboard_yaml.check()
             if dashboard_storage is not None:
