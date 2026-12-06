@@ -2,6 +2,20 @@
 
 ## 5.0.0 — unreleased candidate
 
+- Support Home Assistant releases newer than the last tested one. Such a
+  release uses the closest older tested profile and is marked untested: a
+  Repairs warning, a notice in the card and a line in the dialog before any
+  write say that behaviour on that version is unconfirmed. Each native
+  change still checks the stored data formats and is refused before any
+  effect when they differ. Releases older than 2025.6.0 are refused.
+- Faster card: search no longer rebuilds the stylesheet or the number
+  formatters on every keystroke, and theme reads happen only on theme
+  changes. The card uses `ha-card` and follows the Home Assistant theme
+  colours and font.
+- A confirmed entity ID change in History offers "Queue reversal"; the
+  reversal goes through the normal queue and Review.
+- CSV export also neutralises formulas hidden behind leading zero-width or
+  format characters. More messages are translated into Polish.
 - When your Home Assistant version is not qualified for changing an automation
   that uses the renamed entity, review now says so (automation state or
   configuration could not be safely verified) instead of a generic
