@@ -131,11 +131,16 @@ def read_entry(hass, entry_id: str) -> dict:
     # The Powercalc UI flow stores strategy keys and sensor types as StrEnum.
     # Match their persisted string representation without mutating the entry.
     powercalc = entry.domain == 'powercalc'
+    options = _plain(entry.options, string_enums=powercalc)
+    # HA Template UI stores its platform as a StrEnum in this metadata field.
+    # Keep other values untouched so the planner still rejects unknown types.
+    if entry.domain == 'template' and isinstance(options.get('template_type'), StrEnum):
+        options['template_type'] = options['template_type'].value
     return {
         'domain': entry.domain,
         'identity': identity,
         'data': _plain(entry.data, string_enums=powercalc),
-        'options': _plain(entry.options, string_enums=powercalc),
+        'options': options,
         'subentries': {key: {
             'identity': {name: getattr(sub, name) for name in
                          ('subentry_id', 'subentry_type', 'unique_id', 'title')},

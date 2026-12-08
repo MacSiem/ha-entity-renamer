@@ -161,6 +161,25 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(blocked[0]['references'], ['sensor.before'])
         self.assertFalse(limitations)
 
+    def test_inventory_normalizes_template_platform_without_mutating_entry(self):
+        class Platform(StrEnum):
+            SENSOR = 'sensor'
+
+        before = snapshot('template', options={
+            'template_type': Platform.SENSOR, 'name': 'helper'})
+        hass, entry, _ = self.setup_bridge(before)
+        plan, = inventory(hass, MAP)
+        self.assertIs(type(plan.before['options']['template_type']), str)
+        self.assertEqual(plan.before['options']['template_type'], 'sensor')
+        self.assertFalse(plan.blocked)
+        self.assertIs(entry.options['template_type'], Platform.SENSOR)
+
+    def test_template_unknown_value_remains_fail_closed(self):
+        before = snapshot('template', options={'template_type': object()})
+        hass, _, _ = self.setup_bridge(before)
+        with self.assertRaisesRegex(ValueError, 'unsupported value type'):
+            inventory(hass, MAP)
+
     async def test_reload_and_readback(self):
         before = snapshot('group', options={'entities': ['sensor.before']})
         hass, _, callbacks = self.setup_bridge(before)
