@@ -49,6 +49,17 @@ def verify(mapping: dict[str, str], before: dict, after: dict) -> bool:
     return True
 
 
+def history_identities_match(snapshot: dict, metadata: dict) -> bool:
+    """Keep every captured identity; allow native statistics created after capture."""
+    states = sorted({row['metadata_id'] for row in metadata['states'].values()})
+    statistics = metadata['statistics'].values()
+    known = set(snapshot['statistic_ids'])
+    return (states == snapshot['state_ids']
+            and known <= {row['id'] for row in statistics}
+            and all(row['id'] in known or row.get('source') == 'recorder'
+                    for row in metadata['statistics'].values()))
+
+
 def verify_rollback(mapping: dict[str, str], before: dict, after: dict) -> bool:
     """Reverse the SAME ORIGINAL metadata expectations, without a new baseline.
 
