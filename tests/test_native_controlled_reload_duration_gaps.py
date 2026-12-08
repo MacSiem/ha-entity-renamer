@@ -365,6 +365,52 @@ class NativeControlledReloadDurationGapTests(unittest.IsolatedAsyncioTestCase):
         await hass.async_block_till_done()
         self.assertEqual([str(e.data['current']) for e in controls], ['2'])
 
+    async def _unrelated_shape_review(self, shape):
+        """Review only: an unrelated Automation of the given shape, no timer."""
+        runtime, mapping, uuids, _, original = await self.data()
+        hass, root = self.f.hass, self.f.root
+        path = root / 'mixed_automations.yaml'
+        path.write_text(path.read_text() + shape)
+        await self._reload()
+        original[path.name] = path.read_bytes()
+        await self.stimulus(17)
+        physical = {old: hass.states.get(old) for old in mapping}
+        effects, codes, start = self._effects(hass)
+        close = _monitor(self, codes, start, 'unrelated shape census')
+        try:
+            with self.assertRaises(self.module('transaction').Refused) as caught:
+                await runtime.native_yaml_prepare(hass, mapping, actor_id='duration-gap-admin',
+                    guard=lambda: None, refresh=self._locked(runtime))
+        finally:
+            close()
+        self.assertEqual(effects, [])
+        self.assertFalse(await runtime.journal.active())
+        self._assert_untouched(runtime, mapping, uuids, original, physical)
+        return str(caught.exception)
+
+    async def test_unrelated_automation_with_condition_refuses_controlled_review(self):
+        """Code-level scope of the runtime projection: every enabled Automation,
+        not only the affected one, must have no conditions (except Core 2026.11.1)."""
+        from homeassistant.const import __version__
+        if __version__ == '2026.11.1':
+            self.skipTest('Core 2026.11.1 projects ConditionsChecker conditions')
+        code = await self._unrelated_shape_review(
+            '- id: unrelated_condition\n  alias: Unrelated condition\n  initial_state: true\n'
+            '  triggers:\n  - trigger: event\n    event_type: unrelated_condition_event\n'
+            '  conditions:\n  - condition: template\n    value_template: "{{ true }}"\n'
+            '  actions:\n  - event: unrelated_condition_result\n')
+        print('DURATION_GAP_UNRELATED_CONDITION ' + json.dumps({'refusal': code}))
+        self.assertEqual(code, REFUSED)
+
+    async def test_unrelated_time_pattern_automation_refuses_controlled_review(self):
+        """Only state (without for:) and event triggers are projected."""
+        code = await self._unrelated_shape_review(
+            '- id: unrelated_time\n  alias: Unrelated time pattern\n  initial_state: true\n'
+            '  triggers:\n  - trigger: time_pattern\n    hours: "/5"\n'
+            '  actions:\n  - event: unrelated_time_result\n')
+        print('DURATION_GAP_UNRELATED_TIME_PATTERN ' + json.dumps({'refusal': code}))
+        self.assertEqual(code, REFUSED)
+
     async def test_unrelated_state_automation_survives_controlled_apply_and_inverse(self):
         """Without ``for:`` the unrelated Automation is admitted; its native
         entity, triggers and behaviour are unchanged by apply and inverse."""

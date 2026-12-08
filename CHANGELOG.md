@@ -48,10 +48,12 @@
   rename; there, the same rename that also changes the entity's name is
   refused at Review ("This selection cannot be verified for migration")
   instead of stopping partway through the apply.
-- A rename that touches an automation state trigger with `for:` is refused at
-  Review when the plan needs a controlled reload ("This selection cannot be
-  verified for migration"), because the reload restarts the automation and its
-  `for:` timer cannot yet be verified or carried over. Nothing is written.
+- When a plan needs a controlled reload of automations or scripts, Review checks
+  every enabled automation in the instance, not only the affected ones. On Core
+  2025.6 and 2026.10 it is refused ("This selection cannot be verified for
+  migration") when any enabled automation has a state trigger with `for:`, a
+  trigger other than a state or event trigger, or a condition. Nothing is
+  written, and a pending `for:` timer keeps running and fires once as usual.
 - When an earlier rename finished but its stored progress records are
   incomplete, so migration recovery cannot confirm it, Review and Apply now
   refuse any new rename that touches the same entities (their old or new
