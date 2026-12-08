@@ -227,6 +227,7 @@
    "test_batch_system_effects",
    "test_complete_unknown_recovery",
    "test_config_entry_consumer_binding",
+   "test_native_controlled_reload_duration_gaps",
    "test_controlled_automation_trigger_gate",
    "test_controlled_mixed_integration",
    "test_controlled_own_id_routing",
