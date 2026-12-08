@@ -400,7 +400,7 @@ class NativeControlledReloadDurationGapTests(unittest.IsolatedAsyncioTestCase):
             '  conditions:\n  - condition: template\n    value_template: "{{ true }}"\n'
             '  actions:\n  - event: unrelated_condition_result\n')
         print('DURATION_GAP_UNRELATED_CONDITION ' + json.dumps({'refusal': code}))
-        self.assertEqual(code, REFUSED)
+        self.assertEqual(code, 'controlled_automation_scope_unsupported')
 
     async def test_unrelated_time_pattern_automation_refuses_controlled_review(self):
         """Only state (without for:) and event triggers are projected."""

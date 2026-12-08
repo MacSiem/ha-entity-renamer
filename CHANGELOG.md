@@ -50,8 +50,8 @@
   instead of stopping partway through the apply.
 - When a plan needs a controlled reload of automations or scripts, Review checks
   every enabled automation in the instance, not only the affected ones. On Core
-  2025.6 and 2026.10 it is refused ("This selection cannot be verified for
-  migration") when any enabled automation has a state trigger with `for:`, a
+  2025.6 and 2026.10 it is refused when any enabled automation has a state
+  trigger with `for:`, a
   trigger other than a state or event trigger, or a condition. Nothing is
   written, and a pending `for:` timer keeps running and fires once as usual.
 - When an earlier rename finished but its stored progress records are

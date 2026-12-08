@@ -264,8 +264,9 @@ the instance, not only the ones that use the renamed entities. On Core 2025.6 an
 2026.10 the check covers only state triggers without `for:` and event triggers,
 and automations without conditions. If any enabled automation uses another
 shape (for example a state trigger with `for:`, a time or template trigger, or a
-condition), Review refuses the plan ("This selection cannot be verified for
-migration") and nothing is written. A pending `for:` timer of such an automation
+condition), Review refuses the plan and nothing is written. Depending on the
+configuration, it reports that the selection or automation state could not be
+safely verified. A pending `for:` timer of such an automation
 keeps running and fires as usual.
 A routine Core restart is not implied by every rename.
 
