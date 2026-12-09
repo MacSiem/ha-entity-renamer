@@ -38,6 +38,19 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual([row['domain'] for row in limitations], ['other_custom'])
         self.assertEqual(limitations[0]['references'], [])
 
+    def test_unrelated_template_entry_is_proven_before_ordinary_route(self):
+        from custom_components.ha_entity_renamer.helper_native import template_entries_require_lifecycle
+        def plan(options):
+            return plan_helper(snapshot('template', options={'name': 'Constant', **options}), MAP)
+        constant = plan({'template_type': 'sensor', 'state': '{{ 1 }}'})
+        dependent = plan({'template_type': 'sensor', 'state': "{{ states('sensor.before') }}"})
+        dynamic = plan({'template_type': 'sensor', 'state': "{{ states('sensor.' ~ suffix) }}"})
+        unknown = plan({'template_type': 'sensor', 'turn_on': [{'target': {'entity_id': 'sensor.before'}}]})
+        self.assertFalse(template_entries_require_lifecycle((constant,)))
+        for item in (dependent, dynamic, unknown):
+            self.assertTrue(template_entries_require_lifecycle((item,)))
+        self.assertTrue(template_entries_require_lifecycle((constant, dependent)))
+
     def test_native_schemas_and_identity(self):
         for domain, field, value in [('group', 'entities', ['sensor.before']),
             ('min_max', 'entity_ids', ['sensor.before']), ('integration', 'source', 'sensor.before'),

@@ -529,6 +529,48 @@ def _graph(runtime, entity, source_codes):
         id(getattr(entity, '_delay_cancel', None)))
 
 
+
+def check_constant_template_entries(hass, mapping, entries):
+    from .helper_native import constant_template_plan, read_entry
+    from .helper_plan import plan_helper, snapshot_equal
+    from .native_config_transition import _projection
+    stored = [row for row in entries if row.get('domain') == 'template']
+    live = hass.config_entries.async_entries('template')
+    _need(len(stored) == len(live) and len({row['entry_id'] for row in stored}) == len(stored),
+          'template_entry_inventory_changed')
+    by_id = {entry.entry_id: entry for entry in live}
+    _need(set(by_id) == {row['entry_id'] for row in stored}, 'template_entry_inventory_changed')
+    for row in stored:
+        snapshot = read_entry(hass, row['entry_id'])
+        _need(snapshot_equal(_projection(row), snapshot)
+              and constant_template_plan(plan_helper(snapshot, mapping)), 'template_entry_unsupported')
+
+
+def _constant_entry_token(runtime, program, prefix, documents, platform, entity_id, entity, stored, actual):
+    from .helper_native import constant_template_plan, read_entry
+    from .helper_plan import plan_helper, snapshot_equal
+    from .native_config_transition import _projection
+    from .native_template_consumers import _live_sensor
+    from .yaml_validation_worker import template_entry_semantic
+    entry = platform.config_entry
+    configs = [row for row in documents['core.config_entries']['data']['entries']
+               if row.get('entry_id') == entry.entry_id and row.get('domain') == 'template']
+    _need(len(configs) == 1 and runtime.native.hass.config_entries.async_get_entry(entry.entry_id) is entry,
+          'template_constant_entry_missing')
+    snapshot = read_entry(runtime.native.hass, entry.entry_id)
+    _need(snapshot_equal(_projection(configs[0]), snapshot)
+          and constant_template_plan(plan_helper(snapshot, dict(program.mapping)))
+          and entry.state.value == 'loaded' and entity.unique_id == entry.entry_id
+          and stored.get('config_entry_id') == entry.entry_id
+          and stored.get('id') not in prefix.selected_entity_ids
+          and stored.get('device_id') not in prefix.selected_device_ids
+          and entity_id not in dict(program.mapping) and entity_id not in dict(program.mapping).values(),
+          'template_constant_entry_unverified')
+    semantic, template, _ = _live_sensor(runtime.native, entity)
+    _need(semantic == template_entry_semantic(snapshot), 'template_constant_semantics_changed')
+    return ('constant_entry', entry.entry_id, entity_id, id(entry), id(entity), id(actual),
+            id(template), _fingerprint(snapshot), _fingerprint(stored))
+
 def sample_state_bindings(runtime, program, prefix, yaml_position, documents, *, entry_witness=None):
     """Synchronous actual full inventory and native-config bijection sample."""
     from homeassistant.helpers import entity_platform as ep, entity_registry as er
@@ -579,6 +621,10 @@ def sample_state_bindings(runtime, program, prefix, yaml_position, documents, *,
                       and _row(actual_registry) == stored_registry
                       and entity.registry_entry is actual_registry,
                       'template_state_unaffected_registry_identity_changed')
+                if platform.config_entry is not None:
+                    inventory.append(_constant_entry_token(runtime, program, prefix, documents,
+                        platform, entity_id, entity, stored_registry, actual_registry))
+                    continue
                 matches = [r for r in unsupported if r[0] == domain
                     and entity.unique_id == r[1] and len(r[2]) == 3
                     and _normal(cfg) == r[2][2]]

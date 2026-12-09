@@ -385,7 +385,8 @@ class Runtime:
                     session = await NativeTemplateStateServer.prepare(hass, mapping,
                         guard=current, refresh=refresh, entity_names=entity_names,
                         device_names=device_names, review_id=prefix, _mixed_powercalc=True, _review_settle=settle, _review_retry=retry)
-                elif hass.config_entries.async_entries('template') and 'powercalc' not in hass.config.components:
+                elif (hass.config_entries.async_entries('template') and 'powercalc' not in hass.config.components
+                      and _template_entries_require_lifecycle(hass, mapping)):
                     # YAML dependencies belong to the same ordinary plan. The
                     # legacy one-entry path remains only for no-YAML requests.
                     from pathlib import Path
@@ -901,3 +902,11 @@ async def async_unload_entry(hass, entry):
     await async_unregister_frontend(hass)
     # Private preparations/journal and authored resources survive for recovery.
     return True
+
+
+def _template_entries_require_lifecycle(hass, mapping):
+    from .helper_native import read_entry, template_entries_require_lifecycle
+    from .helper_plan import plan_helper
+    return template_entries_require_lifecycle(
+        plan_helper(read_entry(hass, entry.entry_id), mapping)
+        for entry in hass.config_entries.async_entries('template'))

@@ -424,7 +424,8 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             refusal.sources = blocked
             raise refusal
         entry_change = None
-        if template_plans:
+        from .helper_native import template_entries_require_lifecycle
+        if template_entries_require_lifecycle(template_plans):
             _need(len(template_plans) == 1, 'template_entry_scope_unsupported')
             matched = []
             for source_id in self.mapping:
@@ -661,7 +662,9 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                 self._scope()
         documents = {f.key: json.loads(f.raw) for f in baseline.files}
         entries = documents['core.config_entries']['data']['entries']
-        _need(entry_change is not None or not any(row['domain'] == 'template' for row in entries), 'template_entry_unsupported')
+        if entry_change is None:
+            from .native_template_state_binding import check_constant_template_entries
+            check_constant_template_entries(self.hass, self.mapping, entries)
         # Other native helper references also require their own lifecycle route.
         rows = documents['core.entity_registry']['data']['entities']
         if mixed_powercalc and self.receipt.version in ('2026.11.0', '2026.11.1'):

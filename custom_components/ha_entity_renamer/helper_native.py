@@ -59,6 +59,24 @@ def partition_entry_coverage(plans, mapping):
 
 
 
+def template_entries_require_lifecycle(plans):
+    """Only a narrowly proven constant may use the ordinary route."""
+    return any(not constant_template_plan(plan) for plan in plans)
+
+
+def constant_template_plan(plan):
+    import re
+    options = plan.before.get('options', {})
+    return (not plan.blocked and not plan.changes
+            and plan.before.get('domain') == 'template'
+            and plan.before.get('data') == {} and plan.before.get('subentries') == {}
+            and set(options) == {'template_type', 'name', 'state'}
+            and options['template_type'] == 'sensor'
+            and type(options['name']) is str and bool(options['name'].strip())
+            and type(options['state']) is str
+            and re.fullmatch(r'\s*{{\s*[+-]?[0-9]+(?:\.[0-9]+)?\s*}}\s*', options['state']) is not None)
+
+
 @dataclass(frozen=True)
 class NativeConfigMutation:
     """Private storage rows around one synchronous ConfigEntries update.
