@@ -325,8 +325,14 @@ class NativeControlledReloadDurationGapTests(unittest.IsolatedAsyncioTestCase):
         not reference any renamed entity, with a pending ``for:`` timer, blocks
         the controlled reload of the affected Automation before any effect."""
         runtime, mapping, uuids, original, control, controls = await self._unrelated_control(
-            '    for: {seconds: 4}\n')
+            # Review can take several seconds on busy CI. Keep a real native
+            # timer pending with room for it, then let it expire naturally.
+            '    for: {seconds: 60}\n')
         hass = self.f.hass
+        reloads = []
+        self.addCleanup(hass.bus.async_listen('call_service', lambda event: reloads.append(event)
+            if event.data.get('domain') == 'automation' and event.data.get('service') == 'reload'
+            else None))
         await self.stimulus(17)
         entity = self._automation('duration_control')
         owners = (entity.action_script, entity._trigger_config, entity._async_detach_triggers)
@@ -360,7 +366,9 @@ class NativeControlledReloadDurationGapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((entity.action_script, entity._trigger_config, entity._async_detach_triggers), owners)
         self.assertEqual((handle, handle.when(), handle._context), image)
         self.assertFalse(handle.cancelled())
+        self.assertGreater(handle.when(), hass.loop.time(), 'timer must still be pending after review')
         self.assertEqual(controls, [])
+        self.assertEqual(reloads, [])
         await asyncio.sleep(max(0, handle.when() - hass.loop.time()) + 0.1)
         await hass.async_block_till_done()
         self.assertEqual([str(e.data['current']) for e in controls], ['2'])
