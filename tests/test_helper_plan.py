@@ -51,6 +51,33 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(template_entries_require_lifecycle((item,)))
         self.assertTrue(template_entries_require_lifecycle((constant, dependent)))
 
+    def test_constant_entry_census_receives_accepted_config_entries(self):
+        # E6 native r3: a constant helper beside a YAML template reached the
+        # runtime census without core.config_entries (KeyError, plain Review
+        # unavailable). Every census projection must carry the entries.
+        import ast
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1] / 'custom_components' / 'ha_entity_renamer'
+        calls = []
+        for path in sorted(root.glob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == 'accepted_runtime_documents'):
+                    keywords = {k.arg: k.value for k in node.keywords}
+                    value = keywords.get('include_entries')
+                    calls.append((path.name, node.lineno,
+                                  isinstance(value, ast.Constant) and value.value is True))
+        self.assertGreaterEqual(len(calls), 4)
+        self.assertEqual([c for c in calls if not c[2]], [])
+
+    def test_constant_entry_without_accepted_entries_is_named_refusal(self):
+        from custom_components.ha_entity_renamer.native_template_state_binding import _constant_entry_token
+        platform = SimpleNamespace(config_entry=SimpleNamespace(entry_id='synthetic'))
+        documents = {'core.entity_registry': {'data': {'entities': []}}}
+        with self.assertRaisesRegex(ValueError, '^template_constant_entry_missing$'):
+            _constant_entry_token(None, None, None, documents, platform, 'sensor.constant',
+                                  None, {}, None)
+
     def test_native_schemas_and_identity(self):
         for domain, field, value in [('group', 'entities', ['sensor.before']),
             ('min_max', 'entity_ids', ['sensor.before']), ('integration', 'source', 'sensor.before'),

@@ -553,6 +553,7 @@ def _constant_entry_token(runtime, program, prefix, documents, platform, entity_
     from .native_template_consumers import _live_sensor
     from .yaml_validation_worker import template_entry_semantic
     entry = platform.config_entry
+    _need('core.config_entries' in documents, 'template_constant_entry_missing')
     configs = [row for row in documents['core.config_entries']['data']['entries']
                if row.get('entry_id') == entry.entry_id and row.get('domain') == 'template']
     _need(len(configs) == 1 and runtime.native.hass.config_entries.async_get_entry(entry.entry_id) is entry,
@@ -766,7 +767,7 @@ async def async_observe_accepted_state_bindings(hass, chain, program, *, guard,
     _need(not runtime_original or position == 'original', 'template_state_original_projection_requires_original_yaml')
     first = sample_state_bindings(runtime, program, prefix, position,
                                   chain.accepted_runtime_documents(include_devices=entry_witness is not None,
-                                                                   include_entries=entry_witness is not None),
+                                                                   include_entries=True),
                                   entry_witness=entry_witness)
     await asyncio.sleep(0)
     check()
@@ -778,7 +779,7 @@ async def async_observe_accepted_state_bindings(hass, chain, program, *, guard,
     _documents(state, observed); runtime.bindings()
     second = sample_state_bindings(runtime, program, prefix, position,
                                   chain.accepted_runtime_documents(include_devices=entry_witness is not None,
-                                                                   include_entries=entry_witness is not None),
+                                                                   include_entries=True),
                                    entry_witness=entry_witness)
     _need(first.same_bindings(second), 'template_state_native_observation_changed')
     check()
