@@ -123,6 +123,12 @@ scan limitations. Custom or external consumers may not be discoverable, so
 check them separately. Tests cover multiple Home Assistant versions and
 instances with different data; they cannot guarantee every configuration.
 
+On Core 2026.10.4, when a plan requires controlled Automation reload,
+a pending `for:` timer in an enabled automation can make review refuse even
+if that automation does not reference the renamed entities. Wait for the timer
+to finish, then prepare a new review. The refused review does not reload the
+automation or cancel the pending timer in the tested case.
+
 For an admitted plan the candidate checks the affected Recorder history and statistics,
 identity and values. Historical coverage is limited to the tested scopes; verify
 the result for your own data. This is not a
