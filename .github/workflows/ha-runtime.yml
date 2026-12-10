@@ -1,0 +1,73 @@
+name: ha-runtime
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    name: Home Assistant ${{ matrix.core }}
+    # The qualified suites were recorded on arm64 images of these releases.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ['2025.6.0', '2026.10.4', '2026.11.1', '2026.12.0']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Qualified tests inside the Home Assistant ${{ matrix.core }} image
+        env:
+          CORE: ${{ matrix.core }}
+        # The suite runner is the container's command and the guardian of
+        # the test process tree (no /init service supervisor beside it).
+        run: |
+          mkdir -p "$RUNNER_TEMP/scratch"
+          docker run --rm --network none --entrypoint python \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/scratch:/scratch" \
+            -e TMPDIR=/scratch -e RENAMER_TEST_SCRATCH=/scratch \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/repo/tests:/repo \
+            -e EXPECTED_CORE="$CORE" \
+            "ghcr.io/home-assistant/home-assistant:$CORE" \
+            /repo/tests/ha_runtime_suite.py --job default
+
+  own-id:
+    # test_native_own_id_root alone takes about 35 minutes, so it runs beside
+    # the main job instead of inside it (see "jobs" in ha_runtime_suite.json).
+    name: Home Assistant ${{ matrix.core }} own-ID root
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ['2025.6.0', '2026.10.4', '2026.11.1', '2026.12.0']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Own-ID root tests inside the Home Assistant ${{ matrix.core }} image
+        env:
+          CORE: ${{ matrix.core }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/scratch"
+          docker run --rm --network none --entrypoint python \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/scratch:/scratch" \
+            -e TMPDIR=/scratch -e RENAMER_TEST_SCRATCH=/scratch \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/repo/tests:/repo \
+            -e EXPECTED_CORE="$CORE" \
+            "ghcr.io/home-assistant/home-assistant:$CORE" \
+            /repo/tests/ha_runtime_suite.py --job own-id

@@ -1,5 +1,95 @@
 # Changelog
 
+## 5.0.0 — unreleased candidate
+
+- Support Home Assistant releases newer than the last tested one. Such a
+  release uses the closest older tested profile and is marked untested: a
+  Repairs warning, a notice in the card and a line in the dialog before any
+  write say that behaviour on that version is unconfirmed. Each native
+  change still checks the stored data formats and is refused before any
+  effect when they differ. Releases older than 2025.6.0 are refused, and
+  Repairs reports them as unsupported.
+- Home Assistant 2026.12.0 is supported with the profile of 2026.12.0b3,
+  whose stored formats it shares.
+- Renames are no longer blocked when the default Map dashboard (or another
+  built-in dashboard without options) is in use.
+- The validation workspace is created and removed outside the Home Assistant
+  event loop, and device lookups use the per-integration API introduced in
+  Core 2026.10, so Home Assistant no longer warns about them.
+- On Home Assistant 2025.6 and 2026.10, Review works again for renames that
+  move a script's own ID and for renames of UI template helpers. Both
+  previously stopped with the generic "The rename review could not be
+  verified" error before any write.
+- On Home Assistant 2026.11 and newer, a rename that would need the
+  script-scoped checks is now refused as "This selection cannot be verified
+  for migration" instead of the generic "The rename review could not be
+  verified" error. Nothing is written in either case.
+- The migration notice in the legacy Dashboard card is shown to
+  administrators only.
+- Faster card: search no longer rebuilds the stylesheet or the number
+  formatters on every keystroke, and theme reads happen only on theme
+  changes. The card uses `ha-card` and follows the Home Assistant theme
+  colours and font.
+- A confirmed entity ID change in History offers "Queue reversal"; the
+  reversal goes through the normal queue and Review.
+- CSV export also neutralises formulas hidden behind leading zero-width or
+  format characters. More messages are translated into Polish.
+- When your Home Assistant version is not qualified for changing an automation
+  that uses the renamed entity, review now says so (automation state or
+  configuration could not be safely verified) instead of a generic
+  "review could not be verified" error. Nothing is written in either case.
+- Review now refuses a rename when an enabled automation is triggered by one
+  of the selected entities in a way that the rename itself would set off (for
+  example a state trigger without a `to:` state), because renaming would run
+  that automation. Nothing is written. To go ahead, turn off the automations
+  that use these entities as a trigger, do the rename, then turn them back on.
+  On Home Assistant 2026.11.1 an ID-only rename of a single entity can go
+  ahead with such automations left on, because they are paused during the
+  rename; there, the same rename that also changes the entity's name is
+  refused at Review ("This selection cannot be verified for migration")
+  instead of stopping partway through the apply.
+- When a plan needs a controlled reload of automations or scripts, Review checks
+  every enabled automation in the instance, not only the affected ones. On Core
+  2025.6 and 2026.10 it is refused when any enabled automation has a state
+  trigger with `for:`, a
+  trigger other than a state or event trigger, or a condition. Nothing is
+  written, and a pending `for:` timer keeps running and fires once as usual.
+- When an earlier rename finished but its stored progress records are
+  incomplete, so migration recovery cannot confirm it, Review and Apply now
+  refuse any new rename that touches the same entities (their old or new
+  entity IDs, registry entries or devices). The message asks you to open
+  migration recovery and inspect that earlier rename first. No entity, file
+  or automation is changed. Renames of other entities are not affected.
+- Prepare an administrator-reviewed, server-owned plan for recognized registry
+  and dependency changes. The full card and backend are packaged as one integration; the public
+  4.6.1 Dashboard plugin remains the released baseline. The compatibility card
+  offers an administrator-confirmed entry switch for separate HACS 2.0.5
+  installations, without uninstalling the existing card. The built-in
+  Marketplace can automatically take over older HACS installations; on Core
+  2026.12.0b3 the 4.6.2 bridge passed an update and rollback. Stay on the
+  bridge until the Integration category is publicly available and migration
+  instructions are verified.
+- Recommend a full Home Assistant backup before applying, disclose the limits
+  of testing and the possibility that a required reload interrupts running
+  automations or scripts, and retain Cancel/Escape without a write.
+- Show observed journal steps and independent inspection. An uncertain outcome
+  is not retried; a restore requires fresh admission and separate confirmation.
+- Improve readable status, keyboard focus, long identifiers, editor theme and
+  waiting guidance. Apply and inspection may take several minutes; no timing
+  or coverage of every configuration is guaranteed.
+- Explain why recognized dependencies require manual attention and repeat the
+  next step in the result summary after a refusal.
+- On Core 2026.12.0b3 with Powercalc 1.27.1, review can allow an independent
+  rename while refusing a change to an unverified Powercalc dependency. For
+  a fixed-power sensor configured in the UI, the review and result explain
+  why reusing a source ID could make the meter follow a different entity.
+- Check earlier and newly recorded data after a reviewed rename and its inverse.
+  On Core 2026.11.1, a mixed HomeKit, Utility Meter and Powercalc 1.27.0 test
+  preserved history through a rename and a fresh inverse. After terminal
+  Complete, reverse such a rename with a new Review and Apply using swapped
+  names. See the tested versions and dependency configurations in the README.
+
+
 ## 4.6.2 (2026-12-06)
 
 - Add a dismissible, reopenable migration notice and guide for the planned
@@ -12,7 +102,6 @@
 - Direct administrators to make a full Home Assistant backup and follow the
   migration guide when the next Entity Renamer HACS update appears; verified
   migration steps will be published before that update.
-
 
 ## 4.6.1 (2026-10-29)
 
