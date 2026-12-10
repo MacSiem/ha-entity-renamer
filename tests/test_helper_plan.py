@@ -78,6 +78,59 @@ class PlannerTests(unittest.TestCase):
             _constant_entry_token(None, None, None, documents, platform, 'sensor.constant',
                                   None, {}, None)
 
+    def test_post_effect_history_refusal_reports_committed_state(self):
+        # E6 native r3 (2025.6.0 dependent): the forward effect was committed
+        # (registry renamed, journal applied/verified) but the final history
+        # fence refused, so apply replied apply_refused. After the effect the
+        # reply must keep the committed status with a typed warning.
+        from custom_components.ha_entity_renamer.post_effect_outcome import (
+            POST_EFFECT_HISTORY_UNVERIFIED, post_effect_history)
+        from custom_components.ha_entity_renamer.transaction import Plan, Record, Refused
+        record = Record('op', Plan('p', (), (), (), '', ()), status='applied', phases=())
+
+        class Session:
+            def __init__(self, error=None):
+                self.error, self.seen = error, []
+            async def _final_loaded_history(self, snapshot):
+                self.seen.append(snapshot)
+                if self.error is not None:
+                    raise self.error
+
+        clean = Session()
+        self.assertIs(asyncio.run(post_effect_history(clean, 'after', record)), record)
+        self.assertEqual(clean.seen, ['after'])
+        refused = asyncio.run(post_effect_history(
+            Session(Refused('template_reverse_history_identity_changed')), 'after', record))
+        self.assertEqual((refused.status, refused.reason, refused.operation_id),
+                         ('applied', POST_EFFECT_HISTORY_UNVERIFIED, 'op'))
+        rolled = asyncio.run(post_effect_history(
+            Session(Refused('x')), 'before', Record('op', record.plan, status='rolled_back')))
+        self.assertEqual(rolled.status, 'rolled_back')
+        with self.assertRaises(RuntimeError):  # Non-refusal failures still propagate.
+            asyncio.run(post_effect_history(Session(RuntimeError('io')), 'after', record))
+
+    def test_post_effect_fences_use_committed_outcome_and_pre_effect_fences_refuse(self):
+        import ast
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1] / 'custom_components' / 'ha_entity_renamer'
+        for name, method, post, pre in (('native_template_forward.py', 'apply', 'after', 'before'),
+                                        ('native_template_reverse.py', 'rollback', 'before', 'after')):
+            tree = ast.parse((root / name).read_text())
+            apply = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
+                         and n.name == method)
+            direct, wrapped = [], []
+            for node in ast.walk(apply):
+                if not isinstance(node, ast.Call):
+                    continue
+                if isinstance(node.func, ast.Attribute) and node.func.attr == '_final_loaded_history':
+                    direct.append(getattr(node.args[0], 'attr', None))
+                elif isinstance(node.func, ast.Name) and node.func.id == 'post_effect_history':
+                    wrapped.append(getattr(node.args[1], 'attr', None))
+            with self.subTest(module=name):
+                self.assertEqual(wrapped, [post])
+                self.assertIn(pre, direct)
+                self.assertNotIn(post, direct)
+
     def test_native_schemas_and_identity(self):
         for domain, field, value in [('group', 'entities', ['sensor.before']),
             ('min_max', 'entity_ids', ['sensor.before']), ('integration', 'source', 'sensor.before'),

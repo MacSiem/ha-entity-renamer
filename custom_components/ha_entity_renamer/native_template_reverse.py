@@ -25,6 +25,7 @@ from .recorder_guard import NativeRecorderGuard
 from .history_guard import NativeHistoryGuard
 from .helper_native import read_entry
 from .native_input_baseline import _Managers, _drained
+from .post_effect_outcome import post_effect_history
 
 
 def _need(value, reason):
@@ -574,7 +575,7 @@ class NativeTemplateReverse:
             self._scope()
             await self.refresh()
             self._scope()
-            await self._final_loaded_history(self.change.before)
+            result = await post_effect_history(self, self.change.before, result)
             _need(self.lifecycle.inspect()['activation_receipts_complete']
                   and not self.lifecycle.inspect()['pending'], 'activation_incomplete')
             self.chain.reconstruct_inputs()
