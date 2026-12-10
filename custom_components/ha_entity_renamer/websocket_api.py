@@ -238,6 +238,12 @@ async def ws_prepare(hass, connection, message):
     if type(runtime) is not Runtime or not runtime.loaded or runtime.unloading:
         connection.send_error(message['id'], 'unavailable', 'Entity Renamer backend is not loaded')
         return
+    from .core_profile import status as core_status
+    if not core_status()['core_supported']:
+        # Below the minimum no native profile exists; refuse before any review.
+        connection.send_error(message['id'], 'unsupported_core_version',
+            'This Home Assistant version is not supported by Entity Renamer. Nothing was changed')
+        return
     guard, refresh = _recovery_authority(hass, connection, runtime)
     try:
         await refresh()

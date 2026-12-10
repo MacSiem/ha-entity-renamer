@@ -3496,7 +3496,7 @@ class HAEntityRenamer extends HTMLElement {
       m.stage = 'review';
     } catch (error) {
       if (!this._migrationCurrent(m)) return;
-      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_automation_trigger', 'unresolved_operation_overlap', 'unsupported_config_entry', 'unsupported_script_state_trigger'].includes(error?.code) ? error.code : null;
+      m.refusalCode = ['unsupported_template_reference', 'unsupported_template_family', 'unsupported_powercalc_scope', 'unsupported_automation_scope', 'unsupported_automation_trigger', 'unresolved_operation_overlap', 'unsupported_config_entry', 'unsupported_script_state_trigger', 'unsupported_core_version'].includes(error?.code) ? error.code : null;
       if (m.refusalCode === 'unsupported_config_entry') {
         try {
           const parsed = JSON.parse(error.message);
@@ -3730,6 +3730,8 @@ class HAEntityRenamer extends HTMLElement {
       ? this._migrationText('Manually check the automation trigger and the script state reference.', 'Ręcznie sprawdź wyzwalacz automatyzacji i odwołanie do stanu skryptu.')
       : m.refusalDetails || m.refusalCode === 'unsupported_config_entry'
         ? this._migrationText('Manually check the configuration entry and its entity references.', 'Ręcznie sprawdź wpis konfiguracji i jego odwołania do encji.')
+        : m.refusalCode === 'unsupported_core_version'
+          ? this._migrationText('Update Home Assistant to the minimum supported version or newer (see Settings → System → Repairs), then prepare the review again.', 'Zaktualizuj Home Assistant do minimalnej obsługiwanej wersji lub nowszej (zobacz Ustawienia → System → Naprawy), a potem ponownie przygotuj przegląd.')
         : m.refusalCode === 'unsupported_automation_scope'
           ? this._migrationText('Manually check the automation configuration and its entity references.', 'Ręcznie sprawdź konfigurację automatyzacji i jej odwołania do encji.')
         : m.refusalCode === 'unresolved_operation_overlap'
@@ -3783,6 +3785,7 @@ class HAEntityRenamer extends HTMLElement {
     const title = inverse ? this._migrationText('Restore this operation', 'Wycofaj tę operację') : this._migrationText('Dependency update plan', 'Plan aktualizacji zależności');
     const body = inverse ? this._migrationText('Confirm only the inverse changes below for this current operation. Other operations are excluded.', 'Potwierdź wyłącznie poniższe zmiany odwrotne bieżącej operacji. Inne operacje są wykluczone.') : m.stage === 'preparing' ? this._migrationText('Preparing server review…', 'Przygotowywanie przeglądu na serwerze…')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_script_state_trigger' ? this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely. Nothing was applied.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść. Niczego nie zastosowano.')
+      : m.stage === 'refused' && m.refusalCode === 'unsupported_core_version' ? this._migrationText('This Home Assistant version is below the minimum supported by Entity Renamer. Nothing was changed.', 'Ta wersja Home Assistant jest starsza niż minimalna obsługiwana przez Entity Renamer. Niczego nie zmieniono.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_scope' ? this._migrationText('Automation state or configuration could not be safely verified. Nothing was applied.', 'Nie można bezpiecznie sprawdzić stanu lub konfiguracji automatyzacji. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unresolved_operation_overlap' ? this._migrationText('An earlier rename of these entities is not resolved. Nothing was applied.', 'Wcześniejsza zmiana nazw tych encji nie została rozwiązana. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_automation_trigger' ? this._migrationText('An enabled automation is triggered by an entity in this selection. Renaming it now would run that automation. Nothing was applied.', 'Włączona automatyzacja jest wyzwalana przez encję z tego wyboru. Zmiana nazwy teraz uruchomiłaby tę automatyzację. Niczego nie zastosowano.')
