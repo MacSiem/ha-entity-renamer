@@ -18,6 +18,22 @@ class RecorderGuardTests(unittest.TestCase):
     def migrated(self):
         return {kind: {'sensor.new': next(iter(rows.values()))} for kind, rows in self.baseline().items()}
 
+    def test_history_identity_accepts_new_native_statistics_only(self):
+        expected = {'state_ids': [42], 'statistic_ids': [9]}
+        metadata = {'states': {'sensor.old': {'metadata_id': 42}},
+                    'statistics': {'sensor.old': {'id': 9, 'source': 'recorder'},
+                                   'sensor.consumer': {'id': 10, 'source': 'recorder'}}}
+        self.assertTrue(guard.history_identities_match(expected, metadata))
+        foreign = copy.deepcopy(metadata)
+        foreign['statistics']['sensor.consumer']['source'] = 'external'
+        self.assertFalse(guard.history_identities_match(expected, foreign))
+        missing = copy.deepcopy(metadata)
+        del missing['statistics']['sensor.old']
+        self.assertFalse(guard.history_identities_match(expected, missing))
+        lost_state = copy.deepcopy(metadata)
+        lost_state['states']['sensor.old']['metadata_id'] = 43
+        self.assertFalse(guard.history_identities_match(expected, lost_state))
+
     def test_native_migration_keeps_primary_keys_and_metadata(self):
         baseline = guard.prepare(self.mapping, self.baseline())
         self.assertTrue(guard.verify(self.mapping, baseline, self.migrated()))
