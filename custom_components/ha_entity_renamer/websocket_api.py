@@ -352,8 +352,12 @@ async def ws_apply(hass, connection, message):
         connection.send_error(message['id'], 'apply_unavailable',
                               'The rename outcome could not be verified; check status')
     else:
-        connection.send_result(message['id'], {key: result[key] for key in (
-            'operation_id', 'fingerprint', 'state', 'migration_ready', 'family_complete')})
+        from .post_effect_outcome import POST_EFFECT_HISTORY_UNVERIFIED
+        reply = {key: result[key] for key in (
+            'operation_id', 'fingerprint', 'state', 'migration_ready', 'family_complete')}
+        if result.get('reason') == POST_EFFECT_HISTORY_UNVERIFIED:
+            reply['warning'] = POST_EFFECT_HISTORY_UNVERIFIED
+        connection.send_result(message['id'], reply)
 
 
 async def _read_recovery(hass, connection, message, *, action):

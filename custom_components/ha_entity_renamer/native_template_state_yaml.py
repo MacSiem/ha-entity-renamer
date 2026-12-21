@@ -408,7 +408,7 @@ class NativeTemplateStateYAMLRuntimeReadback:
         snapshot = sample_state_bindings(runtime, self.program, prefix, image,
                                          self.chain.accepted_runtime_documents(
                                              include_devices=self.entry_witness is not None,
-                                             include_entries=self.entry_witness is not None),
+                                             include_entries=True),
                                          entry_witness=self.entry_witness)
         return (Position.BEFORE if image == 'original' else Position.AFTER), snapshot
 

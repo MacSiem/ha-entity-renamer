@@ -702,7 +702,8 @@ class NativeTemplateForward:
             await self.lifecycle.restore(authorization)
             await self.refresh()
             self._scope()
-            await self._final_loaded_history(self.change.after)
+            from .post_effect_outcome import post_effect_history
+            result = await post_effect_history(self, self.change.after, result)
             status = self.lifecycle.inspect()
             _need(status['activation_receipts_complete'] and not status['pending'], 'activation_incomplete')
             return result
