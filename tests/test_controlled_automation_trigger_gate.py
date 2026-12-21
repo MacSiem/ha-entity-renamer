@@ -156,7 +156,7 @@ class ControlledTriggerScope(unittest.TestCase):
         for version in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             with patch(profile, version):
                 idle = server._plain_idle_controlled(observed)
-                self.assertIs(idle, version in ('2026.11.1',) + CORE_12, version)
+                self.assertIs(idle, version in ('2026.11.1', '2026.11.3') + CORE_12, version)
                 if not idle:
                     with self.assertRaisesRegex(Refused, 'controlled_automation_trigger_unsupported'):
                         server.assert_controlled_trigger_scope(observed, 'forward', idle=idle)

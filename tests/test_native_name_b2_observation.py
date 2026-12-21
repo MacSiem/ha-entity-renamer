@@ -14,7 +14,7 @@ class NativeNameObservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_device_selected_rows_membership_and_method_binding(self):
         from homeassistant.const import __version__
         from homeassistant.helpers import entity_registry as er
-        if __version__ not in ('2026.11.1', '2026.12.0b2') + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3', '2026.12.0b2') + CORE_12:
             self.skipTest('paired Core versions')
         f = fixtures.NativeBaselineTests('test_actual_native_serialization_and_store_full_baseline')
         await f.asyncSetUp()
@@ -59,7 +59,7 @@ class NativeActiveNameObservationTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         from homeassistant.setup import async_setup_component
         import test_native_helper_quiescence as setup
-        if __version__ not in ('2026.11.1', '2026.12.0b2') + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3', '2026.12.0b2') + CORE_12:
             self.skipTest('paired Core versions')
         f = setup.NativeHelperQuiescenceTests('test_threshold_supported_unload_own_mutations_setup_and_reverse')
         await f.asyncSetUp()

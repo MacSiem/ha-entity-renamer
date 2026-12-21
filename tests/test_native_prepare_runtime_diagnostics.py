@@ -70,7 +70,7 @@ class NativePrepareRuntimeDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant import block_async_io
         from homeassistant.const import __version__
         from homeassistant.setup import async_setup_component
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('actual Core 11.1 automation proof')
         hass = self.f.hass
         config = {'automation': [{'id': 'diagnostic_automation',
@@ -107,7 +107,7 @@ class NativePrepareRuntimeDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
     async def test_production_blocking_detector_allows_pinned_code_proof(self):
         from homeassistant import block_async_io
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('actual Core 11.1 blocking detector')
         core = importlib.import_module(fixture.fixtures.PACKAGE + '.native_controlled_yaml_core111')
         self.assertFalse(block_async_io._BLOCKED_CALLS.calls)

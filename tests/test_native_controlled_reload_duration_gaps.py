@@ -401,7 +401,7 @@ class NativeControlledReloadDurationGapTests(unittest.IsolatedAsyncioTestCase):
         """Code-level scope of the runtime projection: every enabled Automation,
         not only the affected one, must have no conditions (except Core 2026.11.1)."""
         from homeassistant.const import __version__
-        if __version__ in ('2026.11.1',) + CORE_12:
+        if __version__ in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 2026.11.1 projects ConditionsChecker conditions')
         code = await self._unrelated_shape_review(
             '- id: unrelated_condition\n  alias: Unrelated condition\n  initial_state: true\n'

@@ -29,7 +29,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
     async def _foreign_device_before_intent(self, kind, *, owned_device=False,
                                             foreign_direction='forward', after_native=False):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         active = kind.startswith('active_')
         kind = kind.removeprefix('active_')
@@ -164,7 +164,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_restored_placeholder_device_is_not_unrelated(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         f, m = self.f, self.modules
         rr, nr, prep, tx = (m[name] for name in (
@@ -306,7 +306,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
         async def diagnosed_apply(step, guard):
             from homeassistant.const import __version__
-            if (not active and not foreign and __version__ in ('2026.11.1',) + CORE_12
+            if (not active and not foreign and __version__ in ('2026.11.1', '2026.11.3') + CORE_12
                     and (not later or len(calls) == 1)):
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-unrelated')}, name='Unrelated'))
@@ -378,19 +378,19 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_actual_coordinator_active_foreign_device(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True)
 
     async def test_actual_coordinator_active_owned_device_with_foreign_device(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True, active_device=True)
 
     async def test_actual_coordinator_foreign_device_between_owned_effects(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(later=True)
 

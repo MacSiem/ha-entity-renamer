@@ -373,7 +373,7 @@ class PowercalcMixedGraphNativeTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.setup import async_setup_component
 
         hass = self.f.hass
-        self.assertIn(self.f.version, ('2026.11.0', '2026.11.1') + CORE_12)
+        self.assertIn(self.f.version, ('2026.11.0', '2026.11.1', '2026.11.3') + CORE_12)
         self.assertTrue(await async_setup_component(hass, 'network', {}))
         self.sources = [ProfileLight(name) for name in ('Graph fixed', 'Graph linear',
                          'Graph model', 'Graph entry')]

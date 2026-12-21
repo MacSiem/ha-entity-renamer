@@ -31,7 +31,7 @@ class NativeForeignApplyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_file_foreign_scope_apply_and_restore(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.components.rest.data import RestData
         from homeassistant.components.rest.sensor import RestSensor

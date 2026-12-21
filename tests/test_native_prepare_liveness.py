@@ -15,7 +15,7 @@ class NativePrepareLivenessTests(fixture.NativeYAMLSourceBindingTests):
         from homeassistant import block_async_io
         from homeassistant.const import __version__
         from homeassistant.components.script.entity import ScriptEntity
-        if __version__ not in ('2026.11.1',) + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11.1 required')
         from homeassistant.config import async_hass_config_yaml
         from homeassistant.setup import async_setup_component

@@ -12,7 +12,7 @@ import test_native_input_baseline as fixtures
 class RegistrySeamTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_io_update_and_refusals(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1', '2026.12.0b2') + CORE_12:
+        if __version__ not in ('2026.11.1', '2026.11.3', '2026.12.0b2') + CORE_12:
             self.skipTest('paired Core versions only')
         f = fixtures.NativeBaselineTests('test_actual_native_serialization_and_store_full_baseline')
         await f.asyncSetUp()

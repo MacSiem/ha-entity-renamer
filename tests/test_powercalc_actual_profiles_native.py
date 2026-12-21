@@ -32,7 +32,7 @@ class ActualProfileGraphNativeTests(unittest.IsolatedAsyncioTestCase):
         from types import MappingProxyType
         from custom_components.powercalc.config_flow import PowercalcConfigFlow
 
-        self.assertIn(self.f.version, ('2026.11.1',) + CORE_12)
+        self.assertIn(self.f.version, ('2026.11.1', '2026.11.3') + CORE_12)
         self.assertTrue(await async_setup_component(self.f.hass, 'network', {}))
         hass, root = self.f.hass, self.f.root
         self.sources = [ProfileLight(f'Synthetic appliance {i}') for i in range(13)]

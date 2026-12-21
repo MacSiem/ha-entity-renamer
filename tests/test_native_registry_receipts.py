@@ -79,7 +79,7 @@ async def fixture(padding=0, deleted_count=0, version='2026.10.2', device_collis
     data[0]['entities'][2]['padding'] = 'x' * padding
     data[1]['devices'][1]['padding'] = 'x' * padding
     data[2]['entries'][0]['padding'] = 'x' * padding
-    if version in ('2026.11.1',) + CORE_12 and not padding:
+    if version in ('2026.11.1', '2026.11.3') + CORE_12 and not padding:
         del data[1]['devices'][1]['padding']
         data[1]['devices'][1].update(area_id=None, config_entry_id='entry',
             config_subentry_id=None, connections=[], created_at='created', disabled_by=None,
@@ -87,7 +87,7 @@ async def fixture(padding=0, deleted_count=0, version='2026.10.2', device_collis
         data[2]['entries'][0]['domain'] = 'input_boolean'
     if device_collision_token:
         data[1]['devices'][0]['identifiers'] = [['input_boolean', 'selected-token']]
-    schemas = [(1, 24 if version in ('2026.11.1',) + CORE_12 else 23), (3, 4), (1, 5)]
+    schemas = [(1, 24 if version in ('2026.11.1', '2026.11.3') + CORE_12 else 23), (3, 4), (1, 5)]
     observations = tuple(receipts.RegistryRawObservation(key, raw({
         'key': key, 'version': schemas[i][0], 'minor_version': schemas[i][1],
         'data': data[i]}),

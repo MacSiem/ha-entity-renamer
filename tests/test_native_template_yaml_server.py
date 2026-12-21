@@ -3,6 +3,7 @@
 Data setup reuses native fixtures with validation disabled. No fixture Plan,
 receipt, preparations, chain, observer or positive verifier enters product IO.
 """
+from core_versions import NATIVE
 import asyncio
 import importlib
 import os
@@ -34,7 +35,7 @@ class NativeTemplateYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.core import Context
         from homeassistant.helpers.entity_component import DATA_INSTANCES
         from homeassistant.helpers.entity_platform import async_get_platforms
-        self.assertIn(__version__, ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.0', '2026.12.3'))
+        self.assertIn(__version__, NATIVE)
         await self.prepare('yaml', variant=variant, binary_extra=binary_extra, validate=False,
                            uidless=uidless, duplicate_uidless=duplicate_uidless, uidless_alias=uidless_alias)
         self.assertFalse(hasattr(self, 'plan'))

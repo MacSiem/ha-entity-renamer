@@ -26,7 +26,7 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_editor_locks_are_acquired_and_released(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.0', '2026.11.1') + CORE_12:
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('Core 11 only')
         module = importlib.import_module(fixture.fixtures.PACKAGE + '.yaml_editor_locks')
         locks = module.NativeYAMLEditorLocks(self.f.hass)
@@ -39,7 +39,7 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_empty_loaded_scene_then_foreign_state_invalidates_fence(self):
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2') + CORE_12:
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.11.3', '2026.12.0b2') + CORE_12:
             self.skipTest('paired Core versions')
         from homeassistant.setup import async_setup_component
         hass = self.f.hass
@@ -81,7 +81,7 @@ class Core11EmptySceneTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.setup import async_setup_component
         from homeassistant.components.scene import DATA_COMPONENT
         from homeassistant.helpers.entity_platform import EntityPlatform
-        if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b2') + CORE_12:
+        if __version__ not in ('2026.11.0', '2026.11.1', '2026.11.3', '2026.12.0b2') + CORE_12:
             self.skipTest('paired Core versions')
         hass = self.f.hass
         self.assertTrue(await async_setup_component(hass, 'scene', {'scene': []}))

@@ -133,7 +133,7 @@ class NativeDependentConfigProgramTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_integer_userdata_survives_native_prefix_and_codec(self):
         from homeassistant.const import __version__
-        if __version__ in ('2026.11.1',) + CORE_12:
+        if __version__ in ('2026.11.1', '2026.11.3') + CORE_12:
             self.skipTest('11.1 dependent-only checker is intentionally not admitted')
         result, plan, mapping = await self.compile(integer_keys=True)
         program = result.config_program
