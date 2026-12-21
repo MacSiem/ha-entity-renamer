@@ -134,6 +134,17 @@ scan limitations. Custom or external consumers may not be discoverable, so
 check them separately. Tests cover multiple Home Assistant versions and
 instances with different data; they cannot guarantee every configuration.
 
+Some plans are qualified only on older Core releases (2025.6.0 and 2026.10.x,
+for Integration helpers also 2026.11.0). On Core 2026.11.1, 2026.11.3 and
+2026.12.x, Review refuses them before any change:
+
+- changing a script's own ID (the script key), including Powercalc group and
+  Integration helper own IDs;
+- renaming a UI Template helper, or a plan that changes a UI Template helper
+  together with YAML templates, automations or scripts;
+- an Integration (Riemann sum) helper whose source entity is renamed;
+- on Core 2026.12.x, any plan that involves Powercalc entities.
+
 On Core 2026.10.4, when a plan requires controlled Automation reload,
 a pending `for:` timer in an enabled automation can make review refuse even
 if that automation does not reference the renamed entities. Wait for the timer
