@@ -85,15 +85,17 @@ def _select(document, version, job):
     return [name for name in modules if name in jobs[job]]
 
 
-# `python -m unittest <name>`, then one explicit full garbage collection while
-# the interpreter is intact. On the 2026.10.4 image (CPython 3.14.9) the
-# implicit collection during interpreter finalization segfaulted after every
-# test had passed, depending only on code layout (any test-file edit could
-# flip it; running the same collection before exit never crashed). Normal
-# finalization still follows, and a crash there still fails the module.
+# `python -m unittest <name>`, then gc.collect() and gc.freeze() before a
+# normal exit. On the 2026.10.4 image (CPython 3.14.9) the collection that runs
+# during interpreter finalization segfaulted after every test had passed, in
+# modules that change from run to run with code layout alone (an unrelated
+# fixture edit, or an extra collection, moves it to another module). Frozen
+# objects are left out of that finalization collection; atexit handlers and
+# module teardown still run, and a crash there still fails the module.
 _UNITTEST = ('import gc, sys, unittest\n'
              'program = unittest.main(module=None, argv=["python -m unittest"] + sys.argv[1:], exit=False)\n'
              'gc.collect()\n'
+             'gc.freeze()\n'
              'result = program.result\n'
              'sys.exit(5 if result.testsRun == 0 and not result.skipped\n'
              '         else 0 if result.wasSuccessful() else 1)\n')
