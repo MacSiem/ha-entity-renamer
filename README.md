@@ -2,6 +2,16 @@
 
 ![Preview](banner.png)
 
+
+<!-- marketing-gallery -->
+<p align="center">
+  <a href="docs/screenshots/marketing/showcase-01.jpg"><img src="docs/screenshots/marketing/showcase-01-800.jpg" alt="Readable entity IDs" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-02.jpg"><img src="docs/screenshots/marketing/showcase-02-800.jpg" alt="Know what a rename touches" width="400"></a><br>
+  <a href="docs/screenshots/marketing/showcase-03.jpg"><img src="docs/screenshots/marketing/showcase-03-800.jpg" alt="Rename by device" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-04.jpg"><img src="docs/screenshots/marketing/showcase-04-800.jpg" alt="A log of every change" width="400"></a>
+</p>
+<!-- /marketing-gallery -->
+
 Bulk-rename Home Assistant devices and entities — `entity_id`, friendly names,
 or a whole device's entities at once by prefix — with an impact preview for
 references visible through Home Assistant's APIs.
