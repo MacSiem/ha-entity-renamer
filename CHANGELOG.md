@@ -9,7 +9,7 @@
   change still checks the stored data formats and is refused before any
   effect when they differ. Releases older than 2025.6.0 are refused, and
   Repairs reports them as unsupported.
-- Home Assistant 2026.12.0 and 2026.12.3 are supported with the same scope
+- Home Assistant 2026.12.0 to 2026.12.3 are supported with the same scope
   as 2026.11.1, including renames of device entities and other entities that
   no YAML configuration uses. Home Assistant 2026.11.3 is supported with the
   2026.11.1 profile. Each of these releases was checked file by file against

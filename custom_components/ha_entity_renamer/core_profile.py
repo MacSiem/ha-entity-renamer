@@ -18,14 +18,16 @@ internal formats the code was written and tested against:
 from __future__ import annotations
 
 QUALIFIED = ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.11.3',
-             '2026.12.0b2', '2026.12.0b3', '2026.12.0', '2026.12.3')
+             '2026.12.0b2', '2026.12.0b3', '2026.12.0', '2026.12.1', '2026.12.2', '2026.12.3')
 # 2026.12.0: registries, storage, config entries, Energy, Lovelace and the
 # Utility Meter sources are byte-identical to 2026.12.0b3; the trigger helper
 # refactor keeps the same validated configuration.
 # 2026.11.3: of every pinned Core file only helpers/config_validation.py
 # differs from 2026.11.1 (an invalid-config log message names the keys of the
 # section instead of printing it); release_pins swaps that one digest.
-ALIASES = {'2026.12.0': '2026.12.0b3', '2026.11.3': '2026.11.1'}
+# 2026.12.1 and 2026.12.2: every pinned Core file is byte-identical to 2026.12.0.
+ALIASES = {'2026.12.0': '2026.12.0b3', '2026.12.1': '2026.12.0b3', '2026.12.2': '2026.12.0b3',
+           '2026.11.3': '2026.11.1'}
 RELEASE_PINS = {'2026.11.3': {'helpers/config_validation.py': (
     'ab472221aaac1bb03652ec48f47591580f8f14d0bd0f1e4bc9926bc39b6a6f08',
     '78b725723b4ca3f03ed90f5d00b4e853b5f90b57db582f52ba292f23cb944006')}}

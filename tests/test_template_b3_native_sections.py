@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import test_native_template_state_source_profile as profile
 
 # 2026.12.0 runs on the 2026.12.0b3 profile (core_profile.ALIASES).
-B3_PROFILE = ('2026.12.0b3', '2026.12.0', '2026.12.3')
+B3_PROFILE = ('2026.12.0b3', '2026.12.0', '2026.12.1', '2026.12.2', '2026.12.3')
 
 
 @unittest.skipUnless(profile.fixture.fixtures.HAS_HA, 'requires actual Home Assistant')

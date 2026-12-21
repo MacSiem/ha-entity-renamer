@@ -34,15 +34,13 @@ class CoreProfileTest(unittest.TestCase):
         self.assertEqual(module.__version__, '2026.12.0b3')
 
     def test_untested_release_uses_closest_older_profile(self):
-        module, _ = load('2026.12.1')
-        self.assertEqual(module.resolve('2026.12.1'), ('2026.12.0b3', False))
+        module, _ = load('2026.11.2')
         self.assertEqual(module.resolve('2026.11.2'), ('2026.11.1', False))
-        self.assertEqual(module.resolve('2026.12.2'), ('2026.12.0b3', False))
         self.assertEqual(module.resolve('2026.12.4'), ('2026.12.3', False))
         self.assertEqual(module.resolve('2026.1.0'), ('2025.6.0', False))
         self.assertEqual(module.resolve('2026.12.0b4'), ('2026.12.0b3', False))
         status = module.status()
-        self.assertEqual(status['core_version'], '2026.12.1')
+        self.assertEqual(status['core_version'], '2026.11.2')
         self.assertFalse(status['core_qualified'])
         self.assertTrue(status['core_supported'])
         self.assertNotIn('2026.12.0b3', status['qualified_versions'])
@@ -51,6 +49,9 @@ class CoreProfileTest(unittest.TestCase):
         module, _ = load('2026.11.3')
         self.assertEqual(module.resolve('2026.11.3'), ('2026.11.1', True))
         self.assertEqual(module.resolve('2026.12.3'), ('2026.12.3', True))
+        # 2026.12.1 and 2026.12.2 pin byte-identical Core files to 2026.12.0.
+        self.assertEqual(module.resolve('2026.12.1'), ('2026.12.0b3', True))
+        self.assertEqual(module.resolve('2026.12.2'), ('2026.12.0b3', True))
         status = module.status()
         self.assertTrue(status['core_qualified'])
         self.assertIn('2026.11.3', status['qualified_versions'])

@@ -35,12 +35,12 @@ test('tested Home Assistant shows no version notice and no extra request', async
   }
 });
 test('untested Home Assistant shows the notice in the card and before writing', async () => {
-  const f = await card('2026.12.1');
+  const f = await card('2026.11.2');
   try {
     const notice = f.element.shadowRoot.querySelector('.core-notice');
     assert.ok(notice); assert.equal(notice.getAttribute('role'), 'status');
-    assert.match(notice.textContent, /not tested on Home Assistant 2026\.12\.1/);
-    assert.match(notice.textContent, /2026\.12\.0/); assert.doesNotMatch(notice.textContent, /b3/);
+    assert.match(notice.textContent, /not tested on Home Assistant 2026\.11\.2/);
+    assert.match(notice.textContent, /2026\.11\.1/); assert.doesNotMatch(notice.textContent, /b3/);
     f.element._writeWarning = 'registry'; f.element.render();
     assert.match(f.element.shadowRoot.querySelector('.core-warning').textContent, /not tested/);
   } finally { f.dom.window.close(); }
@@ -55,7 +55,7 @@ test('older and development releases are reported as unsupported; non-admins see
   const dev = await card('2026.12.0.dev0');
   try { assert.match(dev.element.shadowRoot.querySelector('.core-notice').textContent, /older than the minimum|refused/); }
   finally { dev.dom.window.close(); }
-  const user = await card('2026.12.1', 'en', false);
+  const user = await card('2026.11.2', 'en', false);
   try { assert.equal(user.element.shadowRoot.querySelector('.core-notice'), null); }
   finally { user.dom.window.close(); }
 });
