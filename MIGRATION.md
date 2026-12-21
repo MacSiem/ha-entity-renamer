@@ -1,47 +1,59 @@
-# Entity Renamer — migration information
+# Entity Renamer 5.0.0 — migration draft / szkic migracji
 
-## Current transition update
+**Unreleased candidate; these instructions describe the prepared 5.0.0 version.** Do not treat these steps as a published release or a claim of automatic HACS recategorization. The public Dashboard plugin is 4.6.2, the transition release; update 4.6.1 to 4.6.2 first, so the path is 4.6.1 → 4.6.2 → unified 5.0.0. The candidate is one Integration package containing the full card and backend. The root compatibility JavaScript keeps the 4.6.1 workflow and does not provide the backend or full candidate card.
 
-The 4.6.2 Dashboard plugin is a transition update. It retains the existing
-4.6.1 card and registry rename workflow; it does not install a backend or
-remove your card. **No migration action is required now. Your existing
-Dashboard installation and card continue to work; do not remove the installation
-or its dashboard resource.**
+## Before any change
 
-Entity Renamer is moving to one Home Assistant Integration package containing
-the card and backend. After the transition period, the Dashboard listing will
-be withdrawn from the HACS catalogue. When the next Entity Renamer update
-appears in HACS, make a full Home Assistant backup and follow this guide for
-the one-time migration to the Integration.
+Make and verify a full Home Assistant backup, including dashboards, configuration and `.storage`, and know how to restore it. Account-scoped card history is kept in the browser, outside the Home Assistant backup; export it before moving to a different browser or clearing its data if you need a separate copy. Note the current card configuration and resources. 5.0.0 requires Home Assistant 2025.6.0 or newer. A release newer than the last tested one works with the closest older tested profile and is marked untested in Repairs and in the card; older releases are refused. Review version and family restrictions in [README](README.md). Historical tests cover selected versions and data on earlier commits, not every configuration or this exact package. HACS fresh installation and upgrade require qualification on the exact package before release. A reload can interrupt running automations and scripts. Avoid a migration while an operation is running or its result is unknown; never replay UNKNOWN. Use journal inspection and a newly admitted, separately confirmed restore where available.
 
-## Future migration
+## Fresh installation (draft for the future release)
 
-The integration package and the migration path are still being tested. The
-exact steps, compatibility and recovery instructions will be added here after
-that path is verified and before the next Entity Renamer HACS update. Until
-then, this page does not instruct you to uninstall, replace resources or modify
-your configuration.
+1. In HACS, search for **Entity Renamer** in **Integration**. If it is not listed, add `https://github.com/MacSiem/ha-entity-renamer` as a custom repository in **Integration**. When 5.0.0 is released, select and download it. The Dashboard compatibility file alone does not install the integration.
+2. Restart Home Assistant. In **Settings → Devices & services → Add integration**, choose **Entity Renamer** and complete the config flow once. Refresh the browser. Add the `custom:ha-entity-renamer` card using the dashboard card picker, or use that type in YAML.
+3. Check that the integration is loaded, the full card opens and only the intended card resource is present. If it does not, stop and inspect HA logs and resources before trying changes.
 
----
+## Existing 4.6.1 or bridge 4.6.2
 
-# Entity Renamer — informacje o migracji
+The steps below apply to a separate HACS 2.0.5 installation. Home Assistant’s built-in Marketplace can automatically take over an older HACS installation. If yours was taken over, stay on the 4.6.2 bridge until the Integration category is publicly available and migration instructions have been verified.
 
-## Obecna aktualizacja przejściowa
+1. Back up and record the existing configuration as above. Update the Dashboard plugin from 4.6.1 to the 4.6.2 transition bridge before continuing to 5.0.0. The bridge retains the legacy workflow and displays a migration notice; it does not itself migrate or uninstall anything.
+2. When 5.0.0 is released, update the existing Dashboard entry to its 5.0.0 compatibility card and reload the browser. Open your existing Entity Renamer card and its migration information. As an administrator, wait for all HACS downloads and updates to finish and do not start another during this step. Choose **Prepare migration in HACS**, read the confirmation and confirm only after verifying your backup. This changes the HACS repository entry to Integration; it does not uninstall the old card, delete its files or resources, rename anything or remove history. Wait for the ready message. The step requires HACS 2.0.5 and a connected administrator session; HACS does not provide an atomic lock against other clients. If the result cannot be confirmed, stop: inspect HACS and do not repeat the operation blindly, including from another browser. The attempt marker is stored in this browser, so clearing browser data is not a safe retry. Once ready, open HACS, download Entity Renamer as **Integration**, restart Home Assistant, add it through the config flow and refresh the browser.
+3. In storage-mode Lovelace, exactly one recognized old resource (`/hacsfiles/ha-entity-renamer/ha-entity-renamer.js` or `/local/community/ha-entity-renamer/ha-entity-renamer.js`) is updated in place to the managed integration URL. Multiple recognized copies or another unrecognized URL with the same filename stop setup for manual review; no foreign resource is removed. Existing dashboard card configuration is retained.
+4. With YAML Lovelace resources, the integration never edits YAML. If the old recognized resource is present, setup waits instead of loading a second copy. After backup, deliberately remove only your old Entity Renamer resource entry from the YAML you own, leave other resources intact, validate the configuration and restart HA. The integration can then register its versioned card through Home Assistant's managed extra JS URL. Do not add a new manually versioned entry on every update. If you intentionally keep a YAML entry, it must match the current integration URL exactly, and you must maintain it yourself. Resolve ambiguous resources manually before retrying.
+5. Refresh the browser (hard refresh if it still serves an old card), inspect the resource and card, and verify the intended account's history and settings. Queued proposals are in memory and are not promised across a reload. No automatic uninstall, foreign configuration edits or deletion of recovery data is part of the migration.
 
-Plugin Dashboard 4.6.2 jest aktualizacją przejściową. Zachowuje kartę i sposób
-zmiany nazw z 4.6.1; nie instaluje backendu ani nie usuwa karty. **Nie musisz
-teraz wykonywać migracji. Obecna instalacja Dashboard i karta nadal działają;
-nie usuwaj instalacji ani jej zasobu w dashboardzie.**
+## Recovery and rollback
 
-Entity Renamer przechodzi na jeden pakiet Integration zawierający kartę oraz
-backend. Po okresie przejściowym Dashboard zostanie wycofany z katalogu HACS.
-Gdy w HACS pojawi się następna aktualizacja Entity Renamer, wykonaj pełną kopię
-zapasową Home Assistant i postępuj według tego przewodnika, aby jednorazowo
-przejść na Integration.
+Stop on error or UNKNOWN; inspect the journal and affected registries before deciding what happened. Never repeat an uncertain write or apply an inverse without fresh admission. The local transaction backups are not a full HA backup. If rollback of the installation is necessary, use your verified HA backup and restore plan, including the prior plugin/resource and dashboard configuration; inspect the state first and avoid overwriting changes made since the backup. Do not delete journal, preparations or receipts as a shortcut. A native restore may be unavailable for an uncertain scope.
 
-## Przyszła migracja
+The 5.0.0 package is not published from this branch. Public availability and HACS catalogue propagation must be checked at release.
 
-Pakiet integracji i ścieżka migracji są nadal testowane. Dokładne kroki,
-zgodność oraz instrukcje odzyskiwania zostaną dodane po sprawdzeniu tej ścieżki,
-przed następną aktualizacją Entity Renamer w HACS. Do tego czasu ta strona nie
-zaleca odinstalowywania, zastępowania zasobów ani zmiany konfiguracji.
+# Polski
+
+**Niewydany kandydat 5.0.0; instrukcja opisuje przygotowywaną wersję.** Publiczny plugin Dashboard ma wersję 4.6.2, czyli wydanie przejściowe; najpierw zaktualizuj 4.6.1 do 4.6.2. Historyczne testy dotyczą wybranych wersji i danych na wcześniejszych commitach; nową instalację i aktualizację HACS trzeba sprawdzić na dokładnym pakiecie przed wydaniem. Ścieżka migracji: 4.6.1 → 4.6.2 → unified 5.0.0. Kandydat jest jednym pakietem Integration z pełną kartą i backendem; główny plik JS repozytorium jest kartą zgodności z działaniem 4.6.1, nie instaluje backendu.
+
+## Przygotowanie
+
+Wykonaj i sprawdź pełną kopię Home Assistant, także dashboardów, konfiguracji i `.storage`, oraz przygotuj sposób jej przywrócenia. Historia karty przypisana do konta jest przechowywana w przeglądarce i nie należy do kopii Home Assistant; jeśli potrzebujesz osobnej kopii, wyeksportuj ją przed zmianą przeglądarki lub usunięciem jej danych. Zapisz dotychczasową konfigurację karty i zasobów. 5.0.0 wymaga Home Assistant 2025.6.0 lub nowszego. Wersja nowsza od ostatniej przetestowanej działa z profilem najbliższej starszej przetestowanej i jest oznaczona w Naprawach oraz w karcie jako nieprzetestowana; starsze wersje są odrzucane. Sprawdź ograniczenia wersji i rodzin w [README](README.md). Testy obejmują wybrane wersje i dane, nie każdą konfigurację. Reload może przerwać działające automatyzacje i skrypty. Nie migruj podczas operacji ani przy nieznanym wyniku; UNKNOWN nie ponawiaj. Sprawdź dziennik; przywracanie wymaga nowej kwalifikacji i osobnego potwierdzenia.
+
+## Nowa instalacja — szkic na przyszłe wydanie
+
+1. W HACS wyszukaj **Entity Renamer** w kategorii **Integration**. Jeśli nie ma go w katalogu, dodaj `https://github.com/MacSiem/ha-entity-renamer` jako repozytorium własne kategorii **Integration**. Po wydaniu 5.0.0 wybierz i pobierz tę wersję. Sam plik zgodności Dashboard nie instaluje integracji.
+2. Uruchom ponownie Home Assistant. W **Ustawienia → Urządzenia i usługi → Dodaj integrację** wybierz **Entity Renamer** i jednokrotnie przejdź konfigurację. Odśwież przeglądarkę i dodaj kartę przez edytor albo typ `custom:ha-entity-renamer` w YAML.
+3. Sprawdź załadowanie integracji, pełną kartę i pojedynczy właściwy zasób. Przy błędzie zatrzymaj się i sprawdź logi oraz zasoby.
+
+## Z 4.6.1 lub bridge 4.6.2
+
+Poniższe kroki dotyczą oddzielnej instalacji HACS 2.0.5. Wbudowany Marketplace Home Assistant może automatycznie przejąć starszą instalację HACS. Jeśli tak się stało, pozostań na bridge 4.6.2 do publicznej dostępności kategorii Integration i zweryfikowania instrukcji migracji.
+
+1. Przygotuj kopię i zapis konfiguracji. Przed przejściem do 5.0.0 zaktualizuj plugin Dashboard z 4.6.1 do bridge 4.6.2. Bridge zachowuje dotychczasową funkcję i pokazuje komunikat; sam niczego nie migruje ani nie odinstalowuje.
+2. Po wydaniu 5.0.0 zaktualizuj istniejący wpis Dashboard do karty zgodności 5.0.0 i odśwież przeglądarkę. Otwórz dotychczasową kartę Entity Renamer i informację o migracji. Jako administrator poczekaj na koniec wszystkich pobierań i aktualizacji HACS; nie uruchamiaj innych w trakcie. Wybierz **Przygotuj migrację w HACS**, przeczytaj potwierdzenie i potwierdź dopiero po sprawdzeniu kopii. Krok przełącza wpis repozytorium HACS na Integration; nie odinstalowuje starej karty, nie usuwa jej plików, zasobów, historii ani danych HA i nie zmienia nazw. Poczekaj na komunikat gotowości. Wymagane są HACS 2.0.5 i aktywna sesja administratora; HACS nie zapewnia atomowej blokady wobec innych klientów. Jeśli nie można potwierdzić wyniku, zatrzymaj się: sprawdź HACS i nie ponawiaj operacji w ciemno, również w innej przeglądarce. Znacznik próby jest w tej przeglądarce; usunięcie jej danych nie jest bezpiecznym ponowieniem. Po komunikacie gotowości otwórz HACS, pobierz Entity Renamer jako **Integration**, zrestartuj HA, dodaj integrację w konfiguracji i odśwież przeglądarkę.
+3. W trybie storage dokładnie jeden rozpoznany stary zasób (`/hacsfiles/ha-entity-renamer/ha-entity-renamer.js` albo `/local/community/ha-entity-renamer/ha-entity-renamer.js`) jest aktualizowany w miejscu do zarządzanego URL. Duplikaty lub nierozpoznany URL o tej samej nazwie zatrzymują konfigurację do ręcznej analizy; cudze zasoby nie są usuwane. Konfiguracja karty dashboardu pozostaje zachowana.
+4. Przy zasobach Lovelace w YAML integracja nie edytuje pliku. Stary rozpoznany wpis wstrzymuje konfigurację zamiast załadowania drugiej kopii. Po wykonaniu kopii świadomie usuń wyłącznie własny stary wpis zasobu Entity Renamer ze swojego YAML, zachowaj pozostałe, sprawdź konfigurację i zrestartuj HA. Integracja może wtedy zarejestrować wersjonowaną kartę przez zarządzany extra JS URL. Nie dodawaj ręcznie wersji zasobu po każdej aktualizacji. Jeśli celowo utrzymujesz wpis YAML, musi dokładnie odpowiadać aktualnemu URL integracji i wymaga samodzielnej aktualizacji. Niejednoznaczne zasoby rozstrzygnij ręcznie przed ponowieniem konfiguracji.
+5. Odśwież przeglądarkę, w razie potrzeby wymuś odświeżenie, sprawdź zasób, kartę, historię i ustawienia właściwego konta. Kolejka jest w pamięci i może zniknąć po przeładowaniu. Migracja nie odinstalowuje nic automatycznie, nie edytuje cudzej konfiguracji ani nie usuwa danych odzyskiwania.
+
+## Błąd i powrót
+
+Przy błędzie lub UNKNOWN zatrzymaj się; sprawdź dziennik i odpowiednie rejestry. Nie ponawiaj niepewnego zapisu ani nie wykonuj odwrotnej operacji bez nowej kwalifikacji. Lokalne backupy transakcji nie zastępują pełnej kopii HA. W razie potrzeby przywróć instalację według zweryfikowanej kopii i planu, uwzględniając stary plugin, zasób oraz konfigurację dashboardu; najpierw sprawdź stan i nie nadpisuj zmian nowszych niż kopia. Nie usuwaj dziennika ani danych przygotowania jako obejścia. Przywracanie niepewnego zakresu może być niedostępne.
+
+Pakiet 5.0.0 nie został opublikowany z tej gałęzi. Przy wydaniu trzeba sprawdzić jego publiczną dostępność i propagację katalogu HACS.
