@@ -20,6 +20,16 @@
   move a script's own ID and for renames of UI template helpers. Both
   previously stopped with the generic "The rename review could not be
   verified" error before any write.
+- A UI template helper whose state is a fixed number (for example `{{ 1 }}`)
+  no longer blocks Review of a rename that does not use it.
+- When a template helper rename or its reversal has already been written and
+  only the final history check cannot be repeated (for example because the
+  recorder compiled new statistics meanwhile), the result now reports the
+  change as applied instead of refused.
+- On Home Assistant 2026.11, renaming an entity that belongs to a device no
+  longer stops with the generic "The rename review could not be verified"
+  error. On releases older than 2025.6.0, preparing a review is refused with
+  a message to update Home Assistant.
 - On Home Assistant 2026.11 and newer, a rename that would need the
   script-scoped checks is now refused as "This selection cannot be verified
   for migration" instead of the generic "The rename review could not be
