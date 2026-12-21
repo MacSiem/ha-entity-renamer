@@ -14,8 +14,8 @@ class B3RegistryEmissions(fixture.NativeTemplateConsumerTests):
         # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
         __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
         from homeassistant.core import callback
-        if __version__ != '2026.12.0b3':
-            self.skipTest('exact b3 only')
+        if __version__ not in ('2026.12.0b3', '2026.12.3'):
+            self.skipTest('Core 2026.12 profile only')
         await self.prepare('yaml', validate=False)
         hass = self.f.hass
         package = fixture.fixture.fixtures.PACKAGE

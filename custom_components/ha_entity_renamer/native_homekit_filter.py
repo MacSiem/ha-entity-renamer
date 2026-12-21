@@ -61,7 +61,7 @@ def _bridge_identity(entry):
 def capture(hass, mapping):
     """Capture every bridge; no configuration or persistent secret is emitted."""
     from .core_profile import __version__
-    _need(__version__ == '2026.11.1', 'unsupported_core')
+    _need(__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3'), 'unsupported_core')
     _need(hass.services.has_service('homekit', 'reload'), 'reload_unavailable')
     entries = tuple(sorted(hass.config_entries.async_entries('homekit'), key=lambda e: e.entry_id))
     _need(bool(entries), 'bridge_missing')

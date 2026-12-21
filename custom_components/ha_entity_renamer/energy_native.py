@@ -82,14 +82,14 @@ class NativeEnergy:
     def __init__(self, hass, manager, *, allow_generated_costs=False):
         from homeassistant.components.energy.data import EnergyManager
         from .core_profile import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3') or type(manager) is not EnergyManager:
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') or type(manager) is not EnergyManager:
             raise PersistenceError('unsupported_energy_runtime')
         self.hass, self.manager = hass, manager
         if type(allow_generated_costs) is not bool:
             raise PersistenceError('energy_generated_cost_authority')
         self.allow_generated_costs = allow_generated_costs
         self._legacy = __version__ == '2025.6.0'
-        self._b3 = __version__ == '2026.12.0b3'
+        self._b3 = __version__ in ('2026.12.0b3', '2026.12.3')
         self._minor_version = 1 if self._legacy else 5 if self._b3 else 3
         self._lock = asyncio.Lock()
         self._failed = False
@@ -280,7 +280,7 @@ class NativeEnergy:
                             or self.manager.data != current.value):
                         raise PersistenceError('energy_generated_cost_preimage_changed')
                     from .core_profile import __version__
-                    if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+                    if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                         from .energy_cost_continuity import capture
                         continuity[row['after_source']] = (row, capture(self.hass, entity, row))
                     await entity.async_remove()

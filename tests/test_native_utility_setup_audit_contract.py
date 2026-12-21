@@ -24,7 +24,11 @@ def evidence(core='2026.10.2'):
         doc['after']['identity']['minor_version'] = 1
         for key in ('aliases_v2', 'object_id_base'):
             doc['helper_rows'][0].pop(key)
-    core11 = core in ('2026.11.0', '2026.11.1')
+    if core in ('2026.12.0b3', '2026.12.3'):
+        # Core 2026.12 migrates utility_meter entries to minor version 3.
+        doc['before']['identity']['minor_version'] = 3
+        doc['after']['identity']['minor_version'] = 3
+    core11 = core in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')
     if core11:
         # Core 11 registry rows carry compat_name (utility_meter_observers row layout).
         doc['helper_rows'][0]['compat_name'] = None

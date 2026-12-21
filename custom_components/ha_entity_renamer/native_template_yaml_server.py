@@ -70,7 +70,7 @@ def _plain_idle_controlled(session):
     from .core_profile import __version__
     from .native_template_state_composition import ControlledReloadComposition
     selected = [change for change in session.registry_changes if change.mapping]
-    return (__version__ == '2026.11.1' and type(session.composition) is ControlledReloadComposition
+    return (__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and type(session.composition) is ControlledReloadComposition
             and 'automation' in session.receipt.changed_domains and len(session.mapping) == 1
             and len(selected) == 1 and selected[0].before.get('platform') not in ('automation', 'script', 'template')
             and 'powercalc' not in session.hass.config.components)
@@ -244,7 +244,7 @@ def _controlled_powercalc_plan(plan, composition):
     energy, dashboards = adapters.count('energy'), adapters.count('dashboard')
     scopes = ('registry',) + (('helpers',) if helpers else ()) + (('energy',) if energy else ()) + (
         ('dashboard',) if 'dashboard' in plan.required_scopes else ()) + ('yaml',)
-    if composition.previous.core_version in ('2026.11.0', '2026.11.1'):
+    if composition.previous.core_version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         # Each selected native entry has at most one exact helper preparation.
         helpers_limit = registry + 1 + (len(composition.external_source_proof) if composition.external_source_proof else 0)
     else:
@@ -1216,7 +1216,7 @@ class NativeTemplateYAMLServer:
                             else obj.consumers.bind_sources)
             from .native_template_state_composition import TemplateStateComposition
             narrow = (cls is NativeTemplateStateServer and standard
-                      and obj.receipt.version == '2026.11.1'
+                      and obj.receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3')
                       and type(obj.composition) is TemplateStateComposition
                       and obj.receipt.changed_domains == ('template',))
             accepted = None

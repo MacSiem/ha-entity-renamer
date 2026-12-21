@@ -147,10 +147,14 @@ class PowercalcVendor:
         self.ha_pins = {
             'helpers/event.py': 'caafbdd2437c4912e21dceca588577f24270a743e80a217e308175818de9e269',
             'core.py': '1fe2fcfb91fbb6edfb4450dad3ae5ebc4e325664770fedbd607d103d91ce4f19'}
-        if __version__ in ('2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
+            # helpers/event.py is unchanged in Core 2026.12; core.py changes no
+            # proven method (EventBus._async_remove_listener).
             self.ha_pins = {
                 'helpers/event.py': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
-                'core.py': '5671149ec3405c4ec81eed05f58e3c392dafe0af141ec6ac7ea1a2b4b658d038'}
+                'core.py': {'2026.12.0b3': 'cf2ec4cc9c72ec948b16f3aed56eb0d4525a5bebfb6765a3ab37f5d24d2f4ed9',
+                            '2026.12.3': '3e145b46f555909abd2b160fece92936e37270b60f966b86b74375d21bc364aa'}.get(
+                    __version__, '5671149ec3405c4ec81eed05f58e3c392dafe0af141ec6ac7ea1a2b4b658d038')}
         self.ha_refs = tuple((event, name) for name in (
             '_remove_listener', '_async_dispatch_entity_id_event', '_async_state_filter',
             '_async_track_event', '_async_track_state_change_event',

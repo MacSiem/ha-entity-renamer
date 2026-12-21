@@ -269,7 +269,7 @@ class NativeForeignConsumers:
         from homeassistant.components.mqtt.discovery import MQTT_DISCOVERY_UPDATED, MQTT_DISCOVERY_NEW
         from homeassistant.components.mqtt.const import SUPPORTED_COMPONENTS
         from homeassistant.components.mqtt.models import DATA_MQTT
-        _need(__version__ == '2026.11.1' and type(mapping) is dict and type(device_names) is dict
+        _need(__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and type(mapping) is dict and type(device_names) is dict
               and all(type(key) is str for key in device_names))
         self.hass, self.mapping, self.thread = hass, dict(mapping), threading.get_ident()
         self.device_ids = frozenset(device_names)

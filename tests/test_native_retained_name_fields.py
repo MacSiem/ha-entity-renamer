@@ -1,4 +1,5 @@
 """Real selected entity name + ID in one server-retained migration review."""
+from core_versions import CORE_12
 import unittest
 import json
 
@@ -441,7 +442,7 @@ class NativeRetainedNameFieldsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hass.states.get(new).attributes['friendly_name'], 'Reviewed source')
         from homeassistant.const import __version__
         expected_extra = ('Reviewed device Reviewed extra'
-                          if __version__ in ('2026.11.0', '2026.11.1') else 'Reviewed extra')
+                          if __version__ in ('2026.11.0', '2026.11.1') + CORE_12 else 'Reviewed extra')
         self.assertEqual(hass.states.get(extra_id).attributes['friendly_name'], expected_extra)
         applied = await runtime.journal.load(review['operation_id'])
         inspected = await runtime.recovery_inspect(hass, review['operation_id'], review['fingerprint'],

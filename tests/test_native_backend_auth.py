@@ -4,6 +4,7 @@ Tests-only: run each case in a fresh FIFO native probe. The existing public
 backend config-flow fixture is required. No auth/journal/runtime double, handler
 replacement or hand-made waiter Task. This is not network login or full UI QA.
 """
+from core_versions import CORE_12
 import asyncio
 import json
 import logging
@@ -44,10 +45,10 @@ class NativeBackendAuthTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(output.done(), 'one request must have one response')
             output.set_result(json.loads(raw) if isinstance(raw, (bytes, str)) else raw)
         from homeassistant.const import __version__
-        self.assertIn(__version__, ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'))
+        self.assertIn(__version__, ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + CORE_12)
         # Current Core requires the peer address; this collector models a local
         # connection, not network authentication or a bypass of local-only rules.
-        peer = {'remote': '127.0.0.1'} if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else {}
+        peer = {'remote': '127.0.0.1'} if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + CORE_12 else {}
         connection = ActiveConnection(logging.getLogger('native-renamer-ws'), hass,
                                       collect, user, token, **peer)
         self.addCleanup(connection.async_handle_close)

@@ -36,7 +36,7 @@ class ControlledScriptPhases(DependentYAMLRuntime):
         # This constructor replaces DependentYAMLRuntime.__init__, so it must
         # set every field the inherited check() reads, as the base does.
         self.script_reload = None
-        if self.receipt.version == '2026.11.1' and 'script' in self.receipt.changed_domains:
+        if self.receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3') and 'script' in self.receipt.changed_domains:
             from .native_controlled_yaml_core111 import script_reload_token
             self.script_reload = script_reload_token(self.hass)
         self.mask = accepted_dependent_prefix(root.chain, self.program).active

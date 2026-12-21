@@ -24,7 +24,11 @@ _SCHEMAS = {'2025.6.0': {'entity': (1, 17), 'device': (1, 9)},
             '2026.10.2': {'entity': (1, 23), 'device': (3, 4)}, '2026.10.4': {'entity': (1, 23), 'device': (3, 4)},
             '2026.11.0': {'entity': (1, 24), 'device': (3, 4)},
             '2026.11.1': {'entity': (1, 24), 'device': (3, 4)},
-            '2026.12.0b3': {'entity': (1, 24)}}
+            '2026.12.0b3': {'entity': (1, 24), 'device': (3, 4)},
+            '2026.12.3': {'entity': (1, 24), 'device': (3, 4)}}
+# Core profiles limited to an entity_id-only registry change (see
+# profile_registry_scope_ok). Empty: every qualified profile is complete.
+_SCOPED_PROFILES = ()
 
 
 class RegistryTransitionError(ValueError):
@@ -148,7 +152,7 @@ def _document(raw, kind, version):
             or type(doc['data']) is not dict):
         _fail('registry_transition_schema_invalid')
     lists = ['entities', 'deleted_entities'] if kind == 'entity' else ['devices', 'deleted_devices']
-    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
+    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         if kind == 'entity' and type(doc['data'].get('settings')) is not dict:
             _fail('registry_transition_schema_invalid')
         if kind == 'device':
@@ -252,11 +256,12 @@ def profile_registry_scope_ok(before, after, *, version, powercalc_group_effect=
     """Core-profile registry scope shared by every pre-effect boundary and the
     post-effect validator, so the two cannot drift.
 
-    Profile 2026.12.0b3 (also used by Core 2026.12.0): one entity row whose
-    entity_id is the only changed field; no Script/Automation platform and no
-    Powercalc group effect. Other profiles keep their existing rules.
+    A profile in _SCOPED_PROFILES allows one entity row whose entity_id is the
+    only changed field; no Script/Automation platform and no Powercalc group
+    effect. Until 5.0.0 that was the 2026.12.0b3 profile; Core 2026.12.0 and
+    2026.12.3 are now qualified like 2026.11.1, so no profile is scoped.
     """
-    if version != '2026.12.0b3':
+    if version not in _SCOPED_PROFILES:
         return True
     return not (type(before) is not dict or type(after) is not dict
                 or before.get('platform') in ('script', 'automation')
@@ -270,7 +275,7 @@ def assert_profile_registry_scope(prepared, *, version, powercalc_group_effect=F
     Read-only; call before any durable intent or native registry API call.
     """
     from .transaction import Refused
-    if version != '2026.12.0b3':
+    if version not in _SCOPED_PROFILES:
         return
     try:
         ok = (type(prepared) is PreparedRegistryChange and prepared.kind == 'entity'
@@ -326,13 +331,13 @@ def validate_registry_transition(source_raw, result_raw, prepared, *, version,
                {'entity_id', 'name'} if prepared.kind == 'entity' else {'name_by_user'})
     group_suggested_move = (_powercalc_group_suggested_move(before, after)
                             and powercalc_group_effect is True
-                            and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'))
+                            and version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'))
     if group_suggested_move:
         allowed.add('suggested_object_id')
     if script_unique_move and _native_script_default_name_move(before, after):
         allowed.add('original_name')
     if script_unique_move and _native_script_suggested_move(before, after):
-        if version not in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        if version not in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             _fail('registry_transition_preparation_invalid')
         allowed.add('suggested_object_id')
     if (type(before) is not dict or type(after) is not dict

@@ -1,4 +1,5 @@
 """Focused Core 11 admission through real prepare, apply and recovery."""
+from core_versions import CORE_12
 from datetime import timedelta
 import logging
 import unittest
@@ -30,7 +31,7 @@ class NativeForeignApplyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_file_foreign_scope_apply_and_restore(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.components.rest.data import RestData
         from homeassistant.components.rest.sensor import RestSensor

@@ -118,13 +118,7 @@ class NativeHelperQuiescenceTests(unittest.IsolatedAsyncioTestCase):
         validate = lambda: transition.validate_config_transition(source[key], result[key], change,
             version=self.f.version, direction=direction,
             native_effect_audit=audit, native_mutation=stamp)
-        if self.f.version == '2026.12.0b3':
-            # The b3 profile (also 2026.12.0) has no helper config-entry transition
-            # schema: helper renames are refused, so the proof must refuse too.
-            with self.assertRaisesRegex(transition.ConfigTransitionError, 'config_transition_scope_invalid'):
-                validate()
-        else:
-            validate()
+        validate()
         for other in ('core.entity_registry', 'core.device_registry'):
             self.assertEqual(source[other], result[other])
 

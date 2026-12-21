@@ -28,7 +28,7 @@ async def observe_inactive_prefix(hass, chain, record, *, guard):
     need(type(hass) is HomeAssistant and callable(guard))
     guard()
     need(acknowledged_powercalc_prefix_receipts(chain, record)
-         and chain.original_receipt.version in ('2026.11.0', '2026.11.1'))
+         and chain.original_receipt.version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'))
     key = _event_id(['controlled_pc_population', chain.root_id, 'forward', 'receipt'])
     stored = chain.store.read(key)
     need(stored is not None)

@@ -35,7 +35,7 @@ class UtilityYAMLBinding:
     def capture(cls, hass, mapping, runtime_expected):
         from .core_profile import __version__
         from .yaml_validation_worker import _fingerprint
-        _need(__version__ == '2026.11.1' and type(mapping) is dict and bool(mapping), 'scope')
+        _need(__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and type(mapping) is dict and bool(mapping), 'scope')
         seals = [row for row in runtime_expected if row[0] == 'utility_meter']
         _need(len(seals) == 1 and len(seals[0]) == 3
               and all(type(value) is str and len(value) == 64 for value in seals[0][1:])
@@ -76,7 +76,7 @@ async def prepare_utility_binding(hass, mapping, receipt, *, guard):
     from .native_input_baseline import _drained
     from .yaml_plan import _mapping
     from .yaml_validation import ValidationReceipt, assert_validation_current
-    _need(type(receipt) is ValidationReceipt and receipt.version == '2026.11.1'
+    _need(type(receipt) is ValidationReceipt and receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3')
           and receipt.config_root == str(Path(hass.config.config_dir).resolve())
           and 'utility_meter' in receipt.changed_domains
           and 'utility_meter' in receipt.unsupported_domains, 'original_receipt')

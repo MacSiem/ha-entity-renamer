@@ -3,6 +3,7 @@
 No profile or calculation replacement. Public W assertions never enter caches,
 receipts or producer power fields. The SAME ORIGINAL is reused after every event.
 """
+from core_versions import CORE_12
 import asyncio
 from decimal import Decimal
 import importlib
@@ -372,7 +373,7 @@ class PowercalcMixedGraphNativeTests(unittest.IsolatedAsyncioTestCase):
         from homeassistant.setup import async_setup_component
 
         hass = self.f.hass
-        self.assertIn(self.f.version, ('2026.11.0', '2026.11.1'))
+        self.assertIn(self.f.version, ('2026.11.0', '2026.11.1') + CORE_12)
         self.assertTrue(await async_setup_component(hass, 'network', {}))
         self.sources = [ProfileLight(name) for name in ('Graph fixed', 'Graph linear',
                          'Graph model', 'Graph entry')]

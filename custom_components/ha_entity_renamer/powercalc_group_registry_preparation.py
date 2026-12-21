@@ -12,7 +12,7 @@ def prepare_group_registry(change, group, version, *, controlled=False):
     """Prepare only the exact current-Core, original-group derived transition."""
     if (type(change) is not PreparedRegistryChange or type(group) is not PowercalcGroupOriginal
             or (version not in ('2026.10.2', '2026.10.4')
-                and not (controlled is True and version in ('2026.11.0', '2026.11.1'))) or change.kind != 'entity'
+                and not (controlled is True and version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'))) or change.kind != 'entity'
             or change.identity != group.registry_id or change.before.get('entity_id') != group.entity_id
             or not change.mapping):
         raise Refused('powercalc_group_registry_preparation_scope')

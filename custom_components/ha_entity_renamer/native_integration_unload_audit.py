@@ -296,7 +296,8 @@ class NativeIntegrationUnloadAudit:
         unchanged(self.refs, self.methods, self.codes)
         _need(all(getattr(module, name) is cls for module, name, cls in self.class_refs),
               'native_class_changed')
-        _need(import_module('homeassistant.const').__version__ == self.version, 'core_changed')
+        from .core_profile import resolve
+        _need(resolve(import_module('homeassistant.const').__version__)[0] == self.version, 'core_changed')
         for relative, digest in self.pins.items():
             path = self.root / relative
             _need(path.resolve() == path and hashlib.sha256(path.read_bytes()).hexdigest()

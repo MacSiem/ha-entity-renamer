@@ -81,11 +81,17 @@ def extend_vendor(vendor):
     from homeassistant.helpers import event
     from homeassistant.util import color
     from .native_integration_unload_audit import _INTEGRATION
+    from .core_profile import pins_123
     vendor.integration = integration
-    vendor.ha_pins['components/integration/sensor.py'] = _INTEGRATION['2026.11.0' if vendor.core_version == '2026.11.1' else vendor.core_version]
+    vendor.ha_pins['components/integration/sensor.py'] = (
+        # Core 2026.12.0 keeps the 2026.11 file; 2026.12.3 only stops
+        # _update_integral from adding increments while Core is stopping.
+        pins_123({'components/integration/sensor.py': _INTEGRATION['2026.11.0']})['components/integration/sensor.py']
+        if vendor.core_version == '2026.12.3' else
+        _INTEGRATION['2026.11.0' if vendor.core_version in ('2026.11.1', '2026.12.0b3') else vendor.core_version])
     vendor.ha_pins['util/color.py'] = (
         'd88de5d2232455cc1e6085c796c6865049b9aaa731ffcfa533304b0c8998546a'
-        if vendor.core_version in ('2026.11.0', '2026.11.1') else
+        if vendor.core_version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else
         '20bf486782dfac8cb1607beddc26188fb82610bb5fabf42a6046b4e6b4ac4bb2')
     vendor.ha_refs += tuple((owner, name) for owner in (color, lut) for name in
         ('color_temperature_kelvin_to_mired', 'color_temperature_to_hs'))

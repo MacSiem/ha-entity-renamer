@@ -56,14 +56,9 @@ _EVENT_PINS = {
     '2026.11.0': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
     '2026.11.1': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
     '2026.12.0b3': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
+    '2026.12.3': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
 }
 
-_B3_PINS = {
-    'core.py': 'cf2ec4cc9c72ec948b16f3aed56eb0d4525a5bebfb6765a3ab37f5d24d2f4ed9',
-    'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
-    'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
-    'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
-}
 
 
 
@@ -375,7 +370,7 @@ class NativeRenameEmissions:
         script_unique_move = _native_script_unique_move(before, after)
         named_entity = (bool(change.runtime_before_json) and before.get('name') != after.get('name')
                         and (before.get('platform') == 'automation'
-                             or __version__ in ('2026.11.0', '2026.11.1')))
+                             or __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')))
         excluded = ('entity_id', 'modified_at', 'name') if named_entity else ('entity_id', 'modified_at')
         _need(script_unique_move or
               {k: v for k, v in before.items() if k not in excluded}
@@ -389,12 +384,7 @@ class NativeRenameEmissions:
         from homeassistant.helpers.entity_registry import EntityRegistry
 
         _need(sys.implementation.name == 'cpython' and sys.version_info[:2] in ((3, 13), (3, 14))
-              and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'), 'runtime_unavailable')
-        if __version__ == '2026.12.0b3':
-            _need(before.get('platform') not in ('script', 'automation')
-                  and source_handoff is None and automation_graph is None
-                  and {k for k in before if before[k] != after.get(k)} == {'entity_id'}
-                  and before.keys() == after.keys(), 'b3_scope_unqualified')
+              and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'), 'runtime_unavailable')
         self = cls()
         self.io, self.change, self.destination, self.guard = io, change, target, guard
         if automation_graph is not None:
@@ -403,7 +393,7 @@ class NativeRenameEmissions:
                   and source_handoff is not None, 'typed_automation_handoff_required')
         self.automation_graph = automation_graph
         self.source_handoff = source_handoff
-        self.inplace_core = __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3')
+        self.inplace_core = __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')
         _need(not self.inplace_core or source_handoff is None, 'inplace_handoff_unsupported')
         self.handoff_state = self.handoff_semantic = None
         self.handoff_methods = self.handoff_codes = self.handoff_sites = None
@@ -495,8 +485,7 @@ class NativeRenameEmissions:
             edges['source_inplace_write'] = ('source', 'async_write_ha_state', False)
         # set_state has a second fire for state_reported. Select its own exact
         # state_changed call in the audit, never resolve source in a callback.
-        pins = {**(_B3_PINS if __version__ == '2026.12.0b3' else
-                   _SOURCES['2026.11.0' if __version__ == '2026.11.1' else __version__]),
+        pins = {**_SOURCES['2026.11.0' if __version__ == '2026.11.1' else __version__],
                 'helpers/event.py': _EVENT_PINS[__version__]}
         if automation_graph is not None:
             from homeassistant.components.automation import AutomationEntity

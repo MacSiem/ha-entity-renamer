@@ -1,4 +1,5 @@
 """Core 11 native coexistence: configuration only, with fail-closed changes."""
+from core_versions import CORE_12
 from datetime import timedelta
 import importlib
 import logging
@@ -23,7 +24,7 @@ class ForeignConsumerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rest_runtime_scope_and_source_drift(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.helpers.entity_platform import EntityPlatform
         from homeassistant.helpers.trigger_template_entity import ValueTemplate
@@ -159,7 +160,7 @@ class ForeignConsumerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_mqtt_yaml_schema_scalar_freeze(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.components.mqtt.sensor import PLATFORM_SCHEMA_MODERN
         from homeassistant.util.yaml import load_yaml
@@ -190,7 +191,7 @@ class ForeignConsumerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_yaml_integration_schemas_and_runtime_fields(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.components.mqtt import CONFIG_SCHEMA as mqtt_schema
         from homeassistant.components.rest.schema import CONFIG_SCHEMA as rest_schema
@@ -250,7 +251,7 @@ command_line:
 
     async def test_native_mqtt_discovery_latches_and_device_scope(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.config_entries import ConfigEntry, ConfigEntryState
         from homeassistant.helpers.entity_platform import EntityPlatform
@@ -354,7 +355,7 @@ def report(con, room, start):
 
     async def test_command_source_is_bound_and_drift_refused(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         from homeassistant.helpers.entity_platform import EntityPlatform
         from homeassistant.components.command_line.sensor import CommandSensor, CommandSensorData

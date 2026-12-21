@@ -100,8 +100,8 @@ def _bind_source_consumer(native, plans, *, discovery_b3):
     and managers after awaiting other sources. No generated completeness claims.
     """
     try:
-        if (native.version not in ('2025.6.0','2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1')
-            and not (discovery_b3 and native.version == '2026.12.0b3')) or (
+        if (native.version not in ('2025.6.0','2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')
+            and not (discovery_b3 and native.version in ('2026.12.0b3', '2026.12.3'))) or (
             type(native.files) is not tuple or len(native.files)!=3 or
             type(plans) is not tuple):
             _fail()

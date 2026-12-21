@@ -203,7 +203,7 @@ def assert_remote_cache_isolated(inputs, graph, core_version):
             path == '.storage' and any(row[0] == 'powercalc_profiles' for row in rows)
             for path, rows, _ in inputs.directories):
         return
-    need(core_version in ('2026.11.0', '2026.11.1')
+    need(core_version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')
          and all('strategy' in row or (
              row.get('custom_model_directory') == row['directory']
              and [variant['name'] for variant in row['variants']] == [None])
@@ -493,7 +493,7 @@ async def compile_closed_graph(hass, checked, root, *, with_bindings=False):
     # Core 11's entity registry derives disabled_by from real config entries.
     # This runs only in the isolated staged checker, never in the live runtime.
     __version__ = _core_version()
-    if __version__ in ('2026.11.0', '2026.11.1'):
+    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         from homeassistant.config_entries import ConfigEntries
         need(hass.config_entries is None, 'checker_config_entries_already_initialized')
         hass.config_entries = ConfigEntries(hass, {})

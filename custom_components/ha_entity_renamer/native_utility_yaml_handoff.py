@@ -29,7 +29,7 @@ def _installed():
     from homeassistant.helpers import entity_platform, restore_state
     from .native_utility_setup_audit import _SOURCES, _code_objects
     from .native_utility_source_gap import _EXTRA
-    _need(__version__ == '2026.11.1' and sys.implementation.name == 'cpython', 'runtime')
+    _need(__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and sys.implementation.name == 'cpython', 'runtime')
     root = Path(homeassistant.__file__).resolve().parent
     paths = ('components/utility_meter/__init__.py', 'components/utility_meter/sensor.py',
              'helpers/entity_platform.py', 'helpers/restore_state.py', 'helpers/event.py')

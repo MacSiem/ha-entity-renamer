@@ -103,7 +103,7 @@ def _store_writer(store):
     from homeassistant.helpers.storage import Store
     refs = ((Store, 'async_save'), (Store, '_async_handle_write_data'),
             (Store, '_async_write_data'))
-    if __version__ in ('2026.11.0', '2026.11.1'):
+    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         from homeassistant.helpers.storage import _FileStoreIO
         io = store._io
         _need(type(io) is _FileStoreIO and io.path == store.path
@@ -468,14 +468,14 @@ class ControlledPowercalcHandoff:
         refs = ((type(pss), 'persist_states'),)
         _, _, core_refs = _store_writer(pss.store)
         vendor = PowercalcVendor(self.hass, with_profiles=True)
-        if vendor.core_version in ('2026.11.0', '2026.11.1'):
+        if vendor.core_version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             from .controlled_powercalc_entry_listeners import ControlledEntryListeners
             self.entry_listeners = ControlledEntryListeners(
                 self.hass, vendor, tuple(self.hass.config_entries.async_entries('powercalc')))
         def prove():
             return (prove_methods(vendor.root, _pins(vendor.vendor_version), refs),
                     prove_methods(Path(homeassistant.__file__).resolve().parent,
-                                  dict(_SOURCES['2026.11.0' if self.chain.original_receipt.version == '2026.11.1'
+                                  dict(_SOURCES['2026.11.0' if self.chain.original_receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3')
                                                 else self.chain.original_receipt.version]), core_refs),
                     None if self.entry_listeners is None else self.entry_listeners.prove())
         proof, core_proof, listener_proofs = await _drained(self.hass.async_add_executor_job, prove)
@@ -674,7 +674,7 @@ class ControlledPowercalcHandoff:
         # is built, remove only the exact source group moved in this intent;
         # retaining it makes a separately prepared inverse look foreign.
         from .core_profile import __version__
-        if __version__ in ('2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             for counter in group_counters:
                 if counter.entity_id != counter.target_id:
                     _need(counter.entity_id not in targets, 'pss_source_is_another_target')
@@ -686,7 +686,7 @@ class ControlledPowercalcHandoff:
         staged_restore = []
         for uuid, old, new, kind, payload in payloads:
             _need(old not in data.entities and new not in data.entities, 'restore_target_changed')
-            if __version__ in ('2026.11.0', '2026.11.1'):
+            if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                 from .native_restore_uuid import owned_slot
                 from . import native_restore_state_payload as codec
                 from custom_components.powercalc.sensors.energy import VirtualEnergyExtraStoredData
@@ -699,14 +699,14 @@ class ControlledPowercalcHandoff:
                 _need(new == old or new not in data.last_states
                       or aliases is not None and new in aliases['restore_owned'], 'restore_target_changed')
             clone = materialize_integration_payload(payload) if kind == 'integration' else materialize_group(payload)
-            if __version__ in ('2026.11.0', '2026.11.1'):
+            if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                 _need(clone.entity_registry_id == uuid, 'restore_uuid_payload_changed')
                 owned_restore.add(new)
             else:
                 owned_restore.update((old, new))
             staged_restore.append((uuid, new, clone))
         for uuid, new, clone in staged_restore:
-            if __version__ in ('2026.11.0', '2026.11.1'):
+            if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                 data.last_states_by_entity_registry_id[uuid] = clone
             else:
                 data.last_states[new] = clone
@@ -764,7 +764,7 @@ class ControlledPowercalcHandoff:
                         'full_total': payload.full_total, 'precision': payload.precision, 'unit': payload.unit}
             encoded.append({'uuid': uuid, 'before_id': old, 'after_id': new, 'kind': kind, 'payload': body})
         receipt = {'kind': 'controlled_powercalc_population_receipt',
-                   'schema': 4 if __version__ in ('2026.11.0', '2026.11.1') else 1,
+                   'schema': 4 if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else 1,
                    'root': self.chain.root_id, 'operation_id': self.chain.operation_id,
                    'fingerprint': self.chain.plan.fingerprint, 'direction': direction,
                    'intent': list(self.intent), 'source_head': intent['source_head'],
@@ -779,7 +779,7 @@ class ControlledPowercalcHandoff:
                    'restore_before_write_identity': _identity(restore_gate_id),
                    'pss_after_identity': _identity(pss_after_identity), 'restore_after_sha256': _sha(restore_after),
                    'restore_after_identity': _identity(restore_after_identity)}
-        if __version__ in ('2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             # Capture exact presence and contents before this handoff. A hash
             # or the transformed map alone cannot distinguish a foreign stale
             # target from a member introduced by the rename.
@@ -961,7 +961,7 @@ class ControlledPowercalcHandoff:
         selected = (replace(evidence, powercalc_sources=candidate.sources)
                     if self.direction == 'forward' else evidence)
         vendor = PowercalcVendor(self.hass, with_profiles=True)
-        if vendor.core_version in ('2026.11.0', '2026.11.1'):
+        if vendor.core_version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             self._retire_leaf_indexes(vendor)
         captured = capture_powercalc_runtime(self.hass, guard=check)
         await _settled_executor(self.hass, vendor.sources)

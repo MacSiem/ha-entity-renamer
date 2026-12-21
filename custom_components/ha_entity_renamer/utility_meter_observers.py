@@ -19,7 +19,10 @@ from .helper_native import read_entry
 from .helper_plan import plan_helper, snapshot_equal
 from .helper_observers import RegistryMappingProof, registry_identity, require
 
-PINS = {'2025.6.0': (2, 1), '2026.10.2': (2, 2), '2026.10.4': (2, 2), '2026.11.0': (2, 2), '2026.11.1': (2, 2)}
+# Core 2026.12 migrates utility_meter entries to 2.3 (an offset above 27 days
+# is clamped to 27); the options this observer reads keep the same shape.
+PINS = {'2025.6.0': (2, 1), '2026.10.2': (2, 2), '2026.10.4': (2, 2), '2026.11.0': (2, 2), '2026.11.1': (2, 2),
+        '2026.12.0b3': (2, 3), '2026.12.3': (2, 3)}
 _BASIC = {'cycle': 'none', 'offset': 0, 'tariffs': [], 'net_consumption': False,
           'delta_values': False, 'periodically_resetting': False,
           'always_available': False}
@@ -223,8 +226,8 @@ def _payload(baseline):
             'utility_baseline_helper_rows')
     row = rows[0]
     expected_keys = _ROW_KEYS | ({'aliases_v2', 'object_id_base'}
-                                 if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else set())
-    if value['core'] in ('2026.11.0', '2026.11.1'):
+                                 if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else set())
+    if value['core'] in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         expected_keys |= {'compat_name'}
     require(set(row) == expected_keys, 'utility_baseline_helper_row_layout')
     require(before['identity']['disabled_by'] is None,

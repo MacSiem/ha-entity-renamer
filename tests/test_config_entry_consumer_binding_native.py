@@ -5,6 +5,7 @@ Uses the existing private SSD fixture, real ConfigEntry/ConfigSubentry,
 ConfigEntries._data_to_save, HA encoder, discovery source capture and inventory.
 No running HA instance's storage is opened. Never qualifies migration readiness.
 """
+from core_versions import CORE_12
 from copy import deepcopy
 from dataclasses import replace
 import importlib
@@ -23,7 +24,7 @@ class NativeConfigEntryConsumerBindingTests(unittest.IsolatedAsyncioTestCase):
             'test_actual_native_serialization_and_store_full_baseline')
         await self.f.asyncSetUp()
         self.addAsyncCleanup(self.f.asyncTearDown)
-        self.assertIn(self.f.version, ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1'))
+        self.assertIn(self.f.version, ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1') + CORE_12)
         self.binding = importlib.import_module(fixtures.PACKAGE + '.native_configentry_binding')
         self.helper = importlib.import_module(fixtures.PACKAGE + '.helper_native')
         self.discovery_inputs = importlib.import_module(fixtures.PACKAGE + '.native_discovery_inputs')

@@ -1,4 +1,5 @@
 """Actual HA mixed fixture: independent census, real stimuli and blockers."""
+from core_versions import CORE_12
 import json
 import os
 from pathlib import Path
@@ -676,7 +677,7 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         # changes the name, so Review refuses it before any effect, for the
         # observing and the `to:` trigger alike.
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('idle lifecycle is exact to Core 2026.11.1')
         runtime, mapping, _, dashboard = await self._fixture_with_dashboard(trigger_to=trigger_to)
         root = self.f.root
@@ -696,7 +697,7 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_same_source_name_and_id_controlled_reload_review_apply_and_inverse(self):
         from homeassistant.const import __version__
-        if __version__ == '2026.11.1':
+        if __version__ in ('2026.11.1',) + CORE_12:
             self.skipTest('11.1 refuses this name change in Review (idle lifecycle), see the test above')
         # Since 7b0b365 a name+ID change of the same source is admitted on the
         # ControlledReloadComposition route (native_template_state_server

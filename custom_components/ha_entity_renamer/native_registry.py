@@ -12,7 +12,7 @@ import hashlib
 import json
 from typing import Optional
 
-_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3', '2026.12.3')
 
 
 class RegistryConflict(ValueError):
@@ -110,7 +110,7 @@ class NativeRegistryIO:
     def __init__(self, hass):
         from homeassistant.helpers import entity_registry, device_registry
         from .core_profile import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
+        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS:
             raise RegistryConflict('unsupported_registry_runtime')
         self.hass = hass
         self.registries = {"entity": entity_registry.async_get(hass),
@@ -274,9 +274,9 @@ class NativeRegistryIO:
                 (EntityPlatform, 'async_add_entities'),
                 (EntityPlatform, '_async_add_entities'),
                 (EntityPlatform, '_async_add_entity')]
-        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS:
+        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS:
             refs.append((EntityPlatform, '_async_add_entity_impl'))
-        if __version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS:
+        if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS:
             from homeassistant.helpers import entity as entity_module
             refs.extend(((entity_module, '_entity_class_requires_readd'),
                          (Entity, '_async_readd_on_entity_id_change'),
@@ -289,14 +289,14 @@ class NativeRegistryIO:
         methods, codes = prove_methods(Path(homeassistant.__file__).resolve().parent, pins, refs)
         readd_methods = ('async_prepare_to_add_to_hass', 'async_added_to_hass',
                          'async_will_remove_from_hass')
-        if (__version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS
+        if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS
                 and entity_module._ADD_REMOVE_METHODS != readd_methods):
             raise RegistryConflict('native_registry_readd_policy_changed')
         current = asyncio.current_task()
         observed = set()
         while True:
             unchanged(refs, methods, codes)
-            if (__version__ in ('2026.11.0', '2026.11.1') + _CORE_12_BETAS
+            if (__version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS
                     and entity_module._ADD_REMOVE_METHODS != readd_methods):
                 raise RegistryConflict('native_registry_readd_policy_changed')
             pending = set()

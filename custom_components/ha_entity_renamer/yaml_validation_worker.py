@@ -525,7 +525,7 @@ def _template_source_projection(checked, root=None, *, full_state=False):
     """
     from homeassistant.components.template.const import PLATFORMS
     __version__ = _core_version()
-    if __version__ == '2026.12.0b3' and 'template' in checked:
+    if __version__ in ('2026.12.0b3', '2026.12.3') and 'template' in checked:
         from homeassistant.components.template.const import TemplateConfigSections
         sections = checked['template']
         if type(sections) is not TemplateConfigSections or sections.has_invalid_sections is not False:
@@ -902,14 +902,14 @@ async def _expected_runtime(root, domains, *, source_rows=None, template_sources
     result = {}
     try:
         __version__ = _core_version()
-        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             # Match check_config's platform registries on this fresh hass;
             # neither helper activates an automation or evaluates a condition.
             from homeassistant.helpers import condition, trigger
             await condition.async_setup(hass)
             await trigger.async_setup(hass)
         config = await async_hass_config_yaml(hass)
-        if __version__ == '2026.11.1' and set(domains) & {'automation', 'script'}:
+        if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and set(domains) & {'automation', 'script'}:
             # Match check_config's registry initialization for native device
             # triggers and actions, using only the staged config directory.
             from homeassistant.config_entries import ConfigEntries
@@ -981,13 +981,13 @@ async def _expected_runtime(root, domains, *, source_rows=None, template_sources
                             # Enabled static event/state registrations are observed separately.
                             if (cfg.raw_config is None
                                     or cfg.raw_blueprint_inputs is not None
-                                    or __version__ != '2026.11.1' and cfg.get('conditions')
+                                    or __version__ not in ('2026.11.1', '2026.12.0b3', '2026.12.3') and cfg.get('conditions')
                                     or cfg.get('trigger_variables')):
                                 raise ValueError('automation_not_covered')
                             projection.append([_automation_key(cfg.get('id'), cfg.raw_config), cfg.raw_config, cfg['triggers'],
                                 cfg['actions'], cfg['mode'], cfg['max'], cfg['max_exceeded'],
                                 cfg.get('variables'), cfg['trace']])
-                            if __version__ == '2026.11.1':
+                            if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3'):
                                 projection[-1].append(cfg.get('conditions'))
                     elif domain == 'scene':
                         for platform, cfg in config_per_platform(checked, domain):
@@ -1220,7 +1220,7 @@ async def check(before_root, proposed_root, *, with_sources=False, powercalc_pro
                 stable_script_services=(), owned_script_services=(), mixed_powercalc=False):
     __version__ = _core_version()
     from homeassistant.scripts.check_config import async_check_config
-    if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3'):
+    if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         return {'status': 'unsupported_runtime'}
     ordinary_template_state = (with_sources and template_state_program
         and template_source_profile == TEMPLATE_STATE_SOURCE_PROFILE
@@ -1228,9 +1228,7 @@ async def check(before_root, proposed_root, *, with_sources=False, powercalc_pro
         and not powercalc_profiles and not powercalc_candidate
         and not native_helpers and not stable_script_services and not owned_script_services
         and not mixed_powercalc)
-    if __version__ == '2026.12.0b3' and (not ordinary_template_state or registry_only_template):
-        return {'status': 'unsupported_runtime'}
-    if __version__ == '2026.11.1' and not ordinary_template_state and (
+    if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and not ordinary_template_state and (
             not powercalc_profiles or native_helpers or owned_script_services
             or not mixed_powercalc and (powercalc_candidate or template_source_profile is not None)):
         return {'status': 'unsupported_runtime'}

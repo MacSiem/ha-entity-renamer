@@ -1,4 +1,5 @@
 """Native Core 11 / Powercalc 1.27, normal stop and fresh inverse."""
+from core_versions import CORE_12
 import asyncio
 from contextlib import closing
 from datetime import timedelta
@@ -31,7 +32,7 @@ PSS = 'powercalc_group'
 RESTORE = 'core.restore_state'
 FOREIGN = 'sensor.unrelated_group'
 ACTOR = 'core11-mixed-energy'
-CORE_VERSIONS = ('2026.11.0', '2026.11.1')
+CORE_VERSIONS = ('2026.11.0', '2026.11.1') + CORE_12
 QA = Path('/qa')
 
 
@@ -70,7 +71,7 @@ class MixedPhase(PowercalcColdPhase):
         from types import SimpleNamespace
 
         self.assertIn(__version__, CORE_VERSIONS)
-        self.core111 = __version__ == '2026.11.1'
+        self.core111 = __version__ in ('2026.11.1',) + CORE_12
         self.phase = os.environ['RENAMER_POWER_COLD_PHASE']
         root = Path(os.environ['RENAMER_POWER_COLD_CONFIG']).resolve(strict=True)
         self.meta_path = QA / 'core11-mixed-manifest.json'

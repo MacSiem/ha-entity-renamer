@@ -7,6 +7,7 @@ action. Only the idle quiesce lifecycle detaches such triggers first. Every
 other controlled plan must refuse in Review, Apply and ordinary reverse, before
 the operation record and every native effect.
 """
+from core_versions import CORE_12
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -146,16 +147,16 @@ class ControlledTriggerScope(unittest.TestCase):
         self.assertEqual(server.controlled_trigger_exposure(hass(after_to), ('sensor.next',), ('sensor.source',),
                                                             restores_program=True), ('automation.observer',))
 
-    def test_idle_lifecycle_stays_exact_to_core_2026_11_1(self):
-        # Only 11.1 qualifies the idle quiesce lifecycle for this profile; on
-        # the other Cores an observed plain rename is refused in Review.
+    def test_idle_lifecycle_stays_exact_to_core_2026_11_1_and_12(self):
+        # Only 11.1 and the Core 2026.12 profiles qualify the idle quiesce
+        # lifecycle; on the other Cores an observed plain rename is refused.
         composition = object.__new__(ControlledReloadComposition)
         profile = 'custom_components.ha_entity_renamer.core_profile.__version__'
         observed = session(hass(self.observer), composition, {'sensor.source': 'sensor.next'})
-        for version in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3'):
+        for version in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             with patch(profile, version):
                 idle = server._plain_idle_controlled(observed)
-                self.assertIs(idle, version == '2026.11.1', version)
+                self.assertIs(idle, version in ('2026.11.1',) + CORE_12, version)
                 if not idle:
                     with self.assertRaisesRegex(Refused, 'controlled_automation_trigger_unsupported'):
                         server.assert_controlled_trigger_scope(observed, 'forward', idle=idle)

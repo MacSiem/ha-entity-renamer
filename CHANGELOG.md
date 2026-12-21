@@ -9,8 +9,11 @@
   change still checks the stored data formats and is refused before any
   effect when they differ. Releases older than 2025.6.0 are refused, and
   Repairs reports them as unsupported.
-- Home Assistant 2026.12.0 is supported with the profile of 2026.12.0b3,
-  whose stored formats it shares.
+- Home Assistant 2026.12.0 and 2026.12.3 are supported with the same scope
+  as 2026.11.1, including renames of device entities and other entities that
+  no YAML configuration uses. Home Assistant 2026.11.3 is supported with the
+  2026.11.1 profile. Each of these releases was checked file by file against
+  the source the native checks rely on.
 - Renames are no longer blocked when the default Map dashboard (or another
   built-in dashboard without options) is in use.
 - The validation workspace is created and removed outside the Home Assistant
@@ -30,11 +33,11 @@
   longer stops with the generic "The rename review could not be verified"
   error. On releases older than 2025.6.0, preparing a review is refused with
   a message to update Home Assistant.
-- On Home Assistant 2026.12.0, renaming an entity that no YAML configuration
-  uses (for example an entity of a device) is refused with "renaming an
-  entity that no YAML configuration uses cannot be verified yet" instead of
-  the generic "The rename review could not be verified" error. Nothing is
-  written in either case.
+- On a Home Assistant release that was not tested, renaming an entity that
+  no YAML configuration uses (for example an entity of a device) is refused
+  with "renaming an entity that no YAML configuration uses cannot be verified
+  yet" instead of the generic "The rename review could not be verified"
+  error. Nothing is written in either case.
 - On Home Assistant 2026.11 and newer, a rename that would need the
   script-scoped checks is now refused as "This selection cannot be verified
   for migration" instead of the generic "The rename review could not be

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from .core_profile import pins_123
 from .native_unload_code_proof import prove_methods
 
 _PINS = {
@@ -22,10 +23,34 @@ _PINS = {
 }
 
 
+# Core 2026.12 runs the same controlled route. Every proven method above is
+# unchanged from 2026.11.1 except for the Undefined sentinel rename and the
+# `self.hass is None` writable check; 2026.12.3 changes no proven method.
+_CORE_12_PINS = {'components/automation/entity.py': 'b8109597fb1ea40e8590d53ba3496fb82b6bd77cd1ad14c9a4002199ef2a74c9',
+    'components/automation/util.py': '06bba3b86144c5e8c4ddc5fd99c62755bd13c38e6344f0941cd433cb776e1f83',
+    'components/homeassistant/triggers/event.py': 'f07fd8d6ed17a4ac7a84086a6c77fa6bbf15acdea18829b901fd4d43b4f06aa1',
+    'components/homeassistant/triggers/state.py': 'ee25bb4f98729fa7c9755440b7febcc97326c1225407cdf76f92ef6b5bf92ceb',
+    'components/script/entity.py': '223ac2de9c918ee6d1519de12080f53aea890b447590b350ff55690215ec64af',
+    'components/script/services.py': '21109f6f45128fac4d45d448bb37f26632db2b6203a93dd928ddcb85dc1d5770',
+    'components/script/util.py': 'ee4700affe91152c727625c6a4baadab72f0ccdd751ee1f3fd91369230123a2d',
+    'core.py': 'cf2ec4cc9c72ec948b16f3aed56eb0d4525a5bebfb6765a3ab37f5d24d2f4ed9',
+    'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
+    'helpers/entity_component.py': '93586d2486e33b6f2f987f5cf163caeda700bf00a42f91b9dd3134c7a7efd9bf',
+    'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
+    'helpers/event.py': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
+    'helpers/script.py': 'f6e1078767c334ebaeb6269627c0da472eb7a70382b0685f6a8e49ba939900c1',
+    'helpers/trigger/__init__.py': 'b82a599b503518b6d24cf52e5a29f0a803913371cb60beaf86f22edc95be03d6'}
+_VERSION_PINS = {'2026.11.1': _PINS, '2026.12.0b3': _CORE_12_PINS,
+                 '2026.12.3': pins_123(_CORE_12_PINS)}
+
+
 def prove(refs):
     import homeassistant
+    from .core_profile import __version__
 
-    return prove_methods(Path(homeassistant.__file__).resolve().parent, _PINS, refs)
+    if __version__ not in _VERSION_PINS:
+        raise ValueError('native_controlled_yaml_core_unqualified')
+    return prove_methods(Path(homeassistant.__file__).resolve().parent, _VERSION_PINS[__version__], refs)
 
 
 def prove_automation_projection():

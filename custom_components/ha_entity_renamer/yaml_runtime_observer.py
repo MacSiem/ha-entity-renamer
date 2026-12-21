@@ -85,6 +85,14 @@ def _platforms_settled(component):
     return True
 
 
+def _blueprint_inputs(entity):
+    """Automation/Script blueprint inputs; Core 2026.12 renamed the attribute."""
+    from .core_profile import __version__
+    if __version__ in ('2026.12.0b3', '2026.12.3'):
+        return entity.raw_blueprint_inputs
+    return entity._blueprint_inputs
+
+
 def _closure(function, module, qualname):
     """Read a pinned native function's cells without invoking any callback."""
     if (type(function) is not FunctionType or function.__module__ != module
@@ -298,16 +306,19 @@ class NativeYAMLRuntimeReadback:
             if domain not in ('automation', 'script') or not any(item is only_entity for item in entities):
                 raise ValueError('native_diagnostic_entity_missing')
             entities = (only_entity,)
-        if domain == 'automation' and __version__ == '2026.11.1':
+        if domain == 'automation' and __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3'):
             from .native_controlled_yaml_core111 import prove_automation_projection
             prove_automation_projection()
-        if domain == 'script' and entities and __version__ in ('2026.11.0', '2026.11.1'):
+        if domain == 'script' and entities and __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             import homeassistant
             from homeassistant.components.script.entity import ScriptEntity
             from .native_unload_code_proof import prove_methods
             prove_methods(Path(homeassistant.__file__).resolve().parent,
                 {'components/script/entity.py':
-                 '4cd2fe7bb68299e00d5d22c1f4284c52e490a9cf88f3a7f66670ac766c795d6a'},
+                 # Both methods are unchanged in Core 2026.12.0 and 2026.12.3.
+                 {'2026.12.0b3': '223ac2de9c918ee6d1519de12080f53aea890b447590b350ff55690215ec64af',
+                  '2026.12.3': '7e7b5b99a8de36ad157c55f83fcbdf0742cb8989465f7da17a3c65b29087c77e'}.get(
+                     __version__, '4cd2fe7bb68299e00d5d22c1f4284c52e490a9cf88f3a7f66670ac766c795d6a')},
                 ((ScriptEntity, '_service_handler'),
                  (ScriptEntity, 'async_change_listener')))
         for entity in entities:
@@ -318,14 +329,14 @@ class NativeYAMLRuntimeReadback:
                     raise ValueError('native_entity_missing')
             identities.append((entity.entity_id, id(entity)))
             if domain == 'script':
-                if __version__ not in ('2026.11.0', '2026.11.1'):
+                if __version__ not in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                     from homeassistant.components.script import ScriptEntity
                 if type(entity) is not ScriptEntity:
                     raise ValueError('native_script_type')
                 script = entity.script
-                if ((script._unloaded if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else False) or not script.enabled
+                if ((script._unloaded if __version__ in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else False) or not script.enabled
                         or script._hass is not self.hass or script.domain != domain
-                        or entity._blueprint_inputs is not None
+                        or _blueprint_inputs(entity) is not None
                         or not self.hass.services.has_service('script', entity.unique_id)
                         or getattr(script.change_listener, '__self__', None) is not entity):
                     raise ValueError('native_script_not_settled')
@@ -350,29 +361,29 @@ class NativeYAMLRuntimeReadback:
                 rows.append([entity.unique_id, entity.raw_config, script.sequence,
                     script.script_mode, script.max_runs, script._max_exceeded, script.variables,
                     entity.icon, entity.description, entity.fields, entity._trace_config])
-                if __version__ == '2026.11.1':
+                if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3'):
                     identities[-1] += (_fingerprint(rows[-1]),)
             elif domain == 'automation':
                 from homeassistant.components.automation import AutomationEntity
                 if type(entity) is not AutomationEntity:
                     raise ValueError('native_automation_type')
                 script = entity.action_script
-                condition = (entity._condition if __version__ in ('2026.10.2', '2026.10.4', '2026.11.1')
+                condition = (entity._condition if __version__ in ('2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3')
                              else entity._cond_func)
-                if __version__ == '2026.11.1' and condition is not None:
+                if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and condition is not None:
                     from homeassistant.helpers.condition import ConditionsChecker
                     if type(condition) is not ConditionsChecker or condition._unloaded:
                         raise ValueError('native_automation_condition_unavailable')
-                if ((__version__ != '2026.11.1' and condition is not None) or entity._trigger_variables is not None
-                        or entity._blueprint_inputs is not None
-                        or (script._unloaded if __version__ in ('2026.10.2', '2026.10.4', '2026.11.1') else False)
+                if ((__version__ not in ('2026.11.1', '2026.12.0b3', '2026.12.3') and condition is not None) or entity._trigger_variables is not None
+                        or _blueprint_inputs(entity) is not None
+                        or (script._unloaded if __version__ in ('2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3') else False)
                         or script._hass is not self.hass or script.domain != domain
                         or getattr(script.change_listener, '__self__', None) is not entity
                         or getattr(script.change_listener, '__func__', None)
                             is not AutomationEntity.async_write_ha_state):
                     raise ValueError('automation_listener_proof_unavailable')
                 if entity._is_enabled is True:
-                    if __version__ == '2026.11.1' and self.owned_automation is None:
+                    if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and self.owned_automation is None:
                         from .native_controlled_yaml_core111 import automation_registration_token
                         registration = automation_registration_token(entity)
                     else:
@@ -389,7 +400,7 @@ class NativeYAMLRuntimeReadback:
                 rows.append([_automation_key(entity.unique_id, entity.raw_config), entity.raw_config, entity._trigger_config,
                     script.sequence, script.script_mode, script.max_runs, script._max_exceeded,
                     entity._variables, entity._trace_config])
-                if __version__ == '2026.11.1':
+                if __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3'):
                     rows[-1].append(None if condition is None else condition.config)
                     identities[-1] += (id(condition), _fingerprint(rows[-1]))
             elif domain == 'scene':

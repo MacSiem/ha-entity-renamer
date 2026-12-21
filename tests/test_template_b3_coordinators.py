@@ -1,4 +1,5 @@
-"""Read the real b3 coordinator inventory without qualifying runtime mutation."""
+"""Read the real Core 2026.12 coordinator inventory and build the native proof."""
+from core_versions import CORE_12
 import hashlib
 import importlib
 from pathlib import Path
@@ -15,8 +16,8 @@ class NativeCoordinatorInventory(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_b3_coordinator_inventory(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.12.0b3':
-            self.skipTest('exact b3 native observation')
+        if __version__ not in CORE_12:
+            self.skipTest('Core 2026.12 only')
         from homeassistant.components.template import helpers
         from homeassistant.config import async_hass_config_yaml
         from homeassistant.setup import async_setup_component
@@ -38,5 +39,7 @@ class NativeCoordinatorInventory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(coordinators), 1)
         native = importlib.import_module(fixture.fixtures.PACKAGE + '.native_template_consumers')
         self.assertIs(native.native_coordinators(self.f.hass), coordinators)
-        with self.assertRaisesRegex(native.TemplateConsumerError, 'native_runtime_unverified'):
-            native._Native(self.f.hass)
+        # Since 5.0.0 Core 2026.12 has the full native proof (as 2026.11.1).
+        proof = native._Native(self.f.hass)
+        self.assertIn(proof.version, ('2026.12.0b3', '2026.12.3'))
+        self.assertIs(native.native_coordinators(proof.hass), coordinators)

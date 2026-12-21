@@ -22,7 +22,7 @@ class NativeYAMLEditorLocks:
         # enumerate() below verifies those native identities at runtime and
         # refuses foreign methods, handlers, views and changed topology.
         if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1',
-                               '2026.12.0b3'):
+                               '2026.12.0b3', '2026.12.3'):
             raise EditorLockConflict('unsupported_editor_runtime')
         self.hass = hass
         self.base_class = BaseEditConfigView

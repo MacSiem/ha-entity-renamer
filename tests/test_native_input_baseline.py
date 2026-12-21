@@ -4,6 +4,7 @@ The same source works under native_unit_probe (default component path), and the
 new native_input_baseline_probe (explicit RENAMER_COMPONENT_DIR). All fixtures
 are synthetic private trees, never the running container's /config storage.
 """
+from core_versions import CORE_12
 import asyncio
 import base64
 from copy import deepcopy
@@ -462,7 +463,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(baseline.decode_baseline(baseline.encode_baseline(captured)), captured)
 
     async def test_core11_store_io_identity_and_settings_are_fenced(self):
-        if self.version not in ('2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3'):
+        if self.version not in ('2026.11.0', '2026.11.1', '2026.12.0b2') + CORE_12:
             self.skipTest('Core 11/12 Store IO boundary only')
         from homeassistant.helpers.storage import _FileStoreIO
         witness = baseline._Managers(self.hass, self.receipt)
@@ -630,7 +631,7 @@ class NativeBaselineTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'unknown_preserved_data', json.dumps(asdict(reopened)).encode())
 
     async def test_b2_serializer_binding_and_version_drift_refuse(self):
-        if self.version not in ('2026.12.0b2', '2026.12.0b3'):
+        if self.version not in ('2026.12.0b2',) + CORE_12:
             self.skipTest('b2 proof only')
         from homeassistant.helpers import entity_registry as er
         witness = baseline._Managers(self.hass, self.receipt)

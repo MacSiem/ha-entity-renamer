@@ -175,7 +175,7 @@ class ReviewDeviceSettle:
 
     def replan(self, session, observed):
         self.check(session)
-        if self.native.version == '2026.11.1':
+        if self.native.version in ('2026.11.1', '2026.12.0b3', '2026.12.3'):
             image = _preparation_image(session, self.native)
             if image is not None:
                 entities = set(session.mapping) | set(session.entity_names)

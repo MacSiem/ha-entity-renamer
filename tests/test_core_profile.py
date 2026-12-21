@@ -36,7 +36,9 @@ class CoreProfileTest(unittest.TestCase):
     def test_untested_release_uses_closest_older_profile(self):
         module, _ = load('2026.12.1')
         self.assertEqual(module.resolve('2026.12.1'), ('2026.12.0b3', False))
-        self.assertEqual(module.resolve('2026.11.3'), ('2026.11.1', False))
+        self.assertEqual(module.resolve('2026.11.2'), ('2026.11.1', False))
+        self.assertEqual(module.resolve('2026.12.2'), ('2026.12.0b3', False))
+        self.assertEqual(module.resolve('2026.12.4'), ('2026.12.3', False))
         self.assertEqual(module.resolve('2026.1.0'), ('2025.6.0', False))
         self.assertEqual(module.resolve('2026.12.0b4'), ('2026.12.0b3', False))
         status = module.status()
@@ -44,6 +46,36 @@ class CoreProfileTest(unittest.TestCase):
         self.assertFalse(status['core_qualified'])
         self.assertTrue(status['core_supported'])
         self.assertNotIn('2026.12.0b3', status['qualified_versions'])
+
+    def test_patch_releases_with_reviewed_pins_are_qualified(self):
+        module, _ = load('2026.11.3')
+        self.assertEqual(module.resolve('2026.11.3'), ('2026.11.1', True))
+        self.assertEqual(module.resolve('2026.12.3'), ('2026.12.3', True))
+        status = module.status()
+        self.assertTrue(status['core_qualified'])
+        self.assertIn('2026.11.3', status['qualified_versions'])
+        self.assertIn('2026.12.3', status['qualified_versions'])
+
+    def test_release_pins_swap_only_the_reviewed_file(self):
+        module, const = load('2026.11.3')
+        path = 'helpers/config_validation.py'
+        base, actual = module.RELEASE_PINS['2026.11.3'][path]
+        table = {path: base, 'core.py': 'core-digest'}
+        self.assertEqual(module.release_pins(table), {path: actual, 'core.py': 'core-digest'})
+        self.assertEqual(module.release_pins({path: 'foreign'}), {path: 'foreign'})
+        self.assertEqual(table[path], base)
+        const.__version__ = '2026.11.1'
+        self.assertEqual(module.release_pins(table), table)
+
+    def test_core_123_pins_replace_only_reviewed_2026_12_0_digests(self):
+        module, _ = load('2026.12.3')
+        path = 'core.py'
+        table = {path: module.CORE_120_PINS[path], 'helpers/event.py': 'event-digest'}
+        self.assertEqual(module.pins_123(table),
+                         {path: module.CORE_123_PINS[path], 'helpers/event.py': 'event-digest'})
+        with self.assertRaisesRegex(ValueError, 'core_123_base_pin_mismatch'):
+            module.pins_123({path: 'stale'})
+        self.assertEqual(set(module.CORE_120_PINS), set(module.CORE_123_PINS))
 
     def test_beta_sorts_before_release(self):
         module, _ = load('2026.12.0')

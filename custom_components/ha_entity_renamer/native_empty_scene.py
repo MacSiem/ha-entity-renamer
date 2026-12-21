@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .transaction import Refused
 
-_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3')
+_CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3', '2026.12.3')
 
 
 def _need(value):
@@ -22,7 +22,7 @@ class NativeEmptySceneFence:
     def __init__(self, hass):
         from homeassistant.core import HomeAssistant, callback
         from .core_profile import __version__
-        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') + _CORE_12_BETAS)
+        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS)
         self.hass, self.thread = hass, threading.get_ident()
         self.changed, self.closed = False, False
         self.removers = []

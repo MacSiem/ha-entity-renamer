@@ -1,12 +1,12 @@
 """Registry-only rename (no YAML reference) of a device entity, real demo light.
 
 Qualified profiles: Review, Apply and fresh inverse keep the registry UUID and
-device. Regression for E6 on Core 2026.12.0 (profile 2026.12.0b3): the same
-rename reached the isolated validation worker with
---template-state-registry-only, which answered unsupported_runtime, and the
-user saw the generic "The rename review could not be verified" error. The b3
-profile qualifies only the plain template-state route, so the rename is now
-refused by name before staging, with nothing written.
+device. Regression for E6 on Core 2026.12.0: the same rename reached the
+isolated validation worker with --template-state-registry-only, which answered
+unsupported_runtime, and the user saw the generic "The rename review could not
+be verified" error. Core 2026.12.0 and 2026.12.3 are now qualified for it. A
+Core release that was never qualified still refuses it by name before staging,
+with nothing written.
 """
 import unittest
 from unittest.mock import patch
@@ -32,7 +32,21 @@ class RegistryOnlyRoute(unittest.IsolatedAsyncioTestCase):
             return await b3.B3OrdinaryRoute._before_start(self, hass, root)
         return await server.NativeTemplateYAMLServerTests._before_start(self, hass, root)
 
+    qualified = True
+
     async def test_registry_only_review_apply_fresh_inverse(self):
+        await self._registry_only()
+
+    async def test_unqualified_core_refuses_registry_only_by_name(self):
+        core_profile = self.module('core_profile')
+        actual = core_profile.status()
+        self.assertTrue(actual['core_qualified'], actual)
+        self.qualified = False
+        unqualified = dict(actual, core_qualified=False)
+        with patch.object(core_profile, 'status', lambda: unqualified):
+            await self._registry_only()
+
+    async def _registry_only(self):
         from homeassistant.config_entries import ConfigEntry, ConfigEntryState
         from homeassistant.const import Platform
         from homeassistant.core import Context
@@ -68,10 +82,8 @@ class RegistryOnlyRoute(unittest.IsolatedAsyncioTestCase):
         async def refresh():
             self.assertTrue(runtime.operation_lock.locked())
 
-        from homeassistant.const import __version__
-        if __version__ in b3.B3_PROFILE:
-            # Not qualified on the b3 profile: a typed refusal before staging
-            # (previously YAMLValidationError native_config_rejected after it).
+        if not self.qualified:
+            # A never-qualified Core release: a typed refusal before staging.
             Refused = self.module('transaction').Refused
             registry_before = self.f.entity.async_get(old)
             with self.assertRaises(Refused) as caught:
@@ -82,7 +94,7 @@ class RegistryOnlyRoute(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.f.entity.async_get(new))
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(runtime.reviews, {})
-            print('REGISTRY_ONLY_EVIDENCE b3=refused_before_review', flush=True)
+            print('REGISTRY_ONLY_EVIDENCE unqualified=refused_before_review', flush=True)
             return
         review = await runtime.native_yaml_prepare(hass, mapping, actor_id='registry-only',
             guard=lambda: None, refresh=refresh)

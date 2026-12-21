@@ -16,7 +16,7 @@ class HomeKitYAMLBinding:
         from pathlib import Path
         from .native_input_baseline import _drained
         from .yaml_validation import ValidationReceipt, assert_validation_current
-        _need(type(receipt) is ValidationReceipt and receipt.version == '2026.11.1'
+        _need(type(receipt) is ValidationReceipt and receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3')
               and receipt.config_root == str(Path(hass.config.config_dir).resolve())
               and 'homekit' in receipt.changed_domains and 'homekit' in receipt.unsupported_domains,
               'original_receipt')

@@ -18,7 +18,7 @@ PROFILE = 'template_controlled_powercalc_v1'
 
 def registry_population_kind(composition, entity_id, registry_id, version):
     qualified = {'energy_positive_delta'}
-    if version in ('2026.11.0', '2026.11.1'):
+    if version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         qualified |= {'energy_integral', 'profile_fixed', 'profile_linear', 'profile_lut', 'power_sum'}
     rows = [kind for eid, uid, kind in (composition.descriptors if hasattr(composition, 'descriptors') else composition.population)
             if (eid, uid) == (entity_id, registry_id) and kind in qualified]

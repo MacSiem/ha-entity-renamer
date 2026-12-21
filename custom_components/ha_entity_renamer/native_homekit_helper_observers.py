@@ -34,6 +34,17 @@ def _installed():
         'components/homekit/util.py':'0cc8f0941f846f9051d1ed6941b8dd335f03377f5f15f9a021a5fc9345f2e5bd',
         'components/homekit/aidmanager.py':'8a35b1ef450caa3bc307d3c090ae42ee4224d0813fcefbf1d44e86d79e37edc7',
     }
+    from .core_profile import __version__, pins_123
+    if __version__ in ('2026.12.0b3', '2026.12.3'):
+        # Every proven method is unchanged from 2026.11.1. 2026.12.3 only deep
+        # copies entity_config in async_setup_entry, so stored options are no
+        # longer changed in place by a bridge start.
+        pins = {'components/homekit/__init__.py': 'f35ccdf9f99c4293d9e32e64638ac9f76e07a9a02a3a0d1f08f2fe6d6b69e47e',
+            'components/homekit/services.py': 'de8da26c402dcfcffb773470f3dd7fbbe330f5b3b08578b12f90ed949ec80c51',
+            'components/homekit/util.py': '2bd80750ba548511d77dce056ab02c48116a889a6efdbfdc1f95386677eef4b2',
+            'components/homekit/aidmanager.py': '8a35b1ef450caa3bc307d3c090ae42ee4224d0813fcefbf1d44e86d79e37edc7'}
+        if __version__ == '2026.12.3':
+            pins = pins_123(pins)
     compiled = {}
     for relative, digest in pins.items():
         path = root / relative; raw = path.read_bytes()
@@ -59,7 +70,7 @@ class NativeHomeKitHelperObservers:
         from homeassistant.components.homekit.const import CONFIG_OPTIONS
         from homeassistant.helpers import entity_registry as er
         from .helper_observers import RegistryMappingProof
-        _need(__version__ == '2026.11.1' and type(snapshots) in (tuple, list) and bool(snapshots), 'scope')
+        _need(__version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3') and type(snapshots) in (tuple, list) and bool(snapshots), 'scope')
         _installed()
         _need(all(type(p) is RegistryMappingProof for p in mapping_proof), 'proof_type')
         mapping = {p.old:p.new for p in mapping_proof}

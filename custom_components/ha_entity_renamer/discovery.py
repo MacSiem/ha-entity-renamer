@@ -189,7 +189,7 @@ def _runtime_row_diagnostics(hass, domain, *, owned_automation=None):
     from homeassistant.helpers.entity_component import DATA_INSTANCES
     from .yaml_runtime_observer import NativeYAMLRuntimeReadback, _pending_native_work
     from .yaml_validation_worker import _fingerprint, _automation_key
-    supported = (__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1')
+    supported = (__version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3')
                  or __version__ == '2026.11.0' and domain == 'script')
     if domain not in ('automation', 'script') or not supported or _pending_native_work(hass, (domain,)):
         raise ValueError('runtime_unsettled')
@@ -291,7 +291,7 @@ def _runtime_family(hass, domain, *, owned_automation=None, include_row_diagnost
     try:
         if (__version__ not in ('2025.6.0', '2026.10.2', '2026.10.4')
                 and (__version__ != '2026.11.0' or domain != 'script')
-                and (__version__ != '2026.11.1' or domain not in ('automation', 'script'))):
+                and (__version__ not in ('2026.11.1', '2026.12.0b3', '2026.12.3') or domain not in ('automation', 'script'))):
             raise ValueError('runtime_unsettled')
         if _pending_native_work(hass, (domain,)):
             raise ValueError('runtime_unsettled')

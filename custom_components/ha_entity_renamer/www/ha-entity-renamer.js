@@ -546,7 +546,7 @@ const haToolsPersistence = {
   },
 };
 // Mirrors core_profile.py (tests/core-profile-parity.test.cjs keeps them equal).
-const _CORE_QUALIFIED = ['2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b2', '2026.12.0b3', '2026.12.0'];
+const _CORE_QUALIFIED = ['2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.11.3', '2026.12.0b2', '2026.12.0b3', '2026.12.0', '2026.12.3'];
 const _CORE_MINIMUM = '2025.6.0';
 const _coreKey = version => {
   const [head, beta] = String(version).split('b');

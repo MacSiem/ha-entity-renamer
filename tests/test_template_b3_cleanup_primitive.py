@@ -9,8 +9,8 @@ class B3CleanupPrimitive(fixture.NativeTemplateConsumerTests):
     async def test_native_replacement_and_entity_owned_cleanup(self):
         # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
         __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
-        if __version__ != '2026.12.0b3':
-            self.skipTest('exact b3 native test')
+        if __version__ not in ('2026.12.0b3', '2026.12.3'):
+            self.skipTest('Core 2026.12 profile only')
         from homeassistant.core import callback
         from homeassistant.helpers.event import TrackTemplateResultInfo
         module = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.native_template_consumers')

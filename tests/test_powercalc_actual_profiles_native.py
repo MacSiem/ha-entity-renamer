@@ -1,4 +1,5 @@
 """Synthetic topology of explicit YAML pairs and local LUT, with real HA/Powercalc."""
+from core_versions import CORE_12
 from datetime import timedelta
 from decimal import Decimal
 import gzip
@@ -31,7 +32,7 @@ class ActualProfileGraphNativeTests(unittest.IsolatedAsyncioTestCase):
         from types import MappingProxyType
         from custom_components.powercalc.config_flow import PowercalcConfigFlow
 
-        self.assertEqual(self.f.version, '2026.11.1')
+        self.assertIn(self.f.version, ('2026.11.1',) + CORE_12)
         self.assertTrue(await async_setup_component(self.f.hass, 'network', {}))
         hass, root = self.f.hass, self.f.root
         self.sources = [ProfileLight(f'Synthetic appliance {i}') for i in range(13)]

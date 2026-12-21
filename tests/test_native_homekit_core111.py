@@ -1,4 +1,5 @@
 """Core 11.1 native filter and AID identity using synthetic registry IDs only."""
+from core_versions import CORE_12
 import unittest
 import importlib.util
 
@@ -9,7 +10,7 @@ class HomeKitNativeCore111(unittest.TestCase):
         from homeassistant.components.homekit import FILTER_SCHEMA
         from homeassistant.components.homekit.aidmanager import _generate_aids, get_system_unique_id
         from types import SimpleNamespace
-        self.assertEqual(__version__, '2026.11.1')
+        self.assertIn(__version__, ('2026.11.1',) + CORE_12)
         before = FILTER_SCHEMA({'exclude_entities':['sensor.example_old']}).get_filter()
         after = FILTER_SCHEMA({'exclude_entities':['sensor.example_new']}).get_filter()
         self.assertFalse(before('sensor.example_old'))

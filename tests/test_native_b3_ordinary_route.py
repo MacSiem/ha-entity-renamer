@@ -3,7 +3,7 @@ import unittest
 import test_native_template_yaml_server as fixture
 
 # 2026.12.0 uses the 2026.12.0b3 profile (core_profile.ALIASES).
-B3_PROFILE = ('2026.12.0b3', '2026.12.0')
+B3_PROFILE = ('2026.12.0b3', '2026.12.0', '2026.12.3')
 
 
 class B3OrdinaryRoute(fixture.NativeTemplateYAMLServerTests):

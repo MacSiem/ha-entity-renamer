@@ -1,4 +1,5 @@
 """Actual Core device association compatibility, isolated synthetic devices."""
+from core_versions import CORE_12
 import importlib
 import unittest
 import test_native_input_baseline as fixtures
@@ -9,7 +10,7 @@ class NativeDeviceAssociationTests(unittest.IsolatedAsyncioTestCase):
     async def test_native_singular_and_composite_associations(self):
         import attr
         from homeassistant.const import __version__
-        if __version__ not in ('2026.11.1', '2026.12.0b2'):
+        if __version__ not in ('2026.11.1', '2026.12.0b2') + CORE_12:
             self.skipTest('qualified singular and composite Core only')
         f = fixtures.NativeBaselineTests('test_actual_native_serialization_and_store_full_baseline')
         await f.asyncSetUp()

@@ -125,7 +125,7 @@ def seal_powercalc_candidate(receipt, plan, original, planned, native, document_
     old, new = json.loads(original.closed_graph_json), json.loads(candidate.closed_graph_json)
     # Both images were compiled by the pinned native checker. Recheck the
     # detached profile read set and preserve the original non-reference semantics.
-    if receipt.version in ('2026.11.0', '2026.11.1'):
+    if receipt.version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         from .powercalc_profile_inputs import assert_remote_cache_isolated
         for graph in (old, new):
             assert_remote_cache_isolated(plan.powercalc_inputs, graph, receipt.version)

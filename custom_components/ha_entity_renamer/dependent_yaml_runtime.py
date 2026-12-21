@@ -28,7 +28,7 @@ class DependentYAMLRuntime:
         self.active, self.unresolved = None, False
         self.own_fence = None
         self.script_reload = None
-        if receipt.version == '2026.11.1' and allow_running and 'script' in receipt.changed_domains:
+        if receipt.version in ('2026.11.1', '2026.12.0b3', '2026.12.3') and allow_running and 'script' in receipt.changed_domains:
             from .native_controlled_yaml_core111 import script_reload_token
             self.script_reload = script_reload_token(hass)
         self._assert_reload_idle()

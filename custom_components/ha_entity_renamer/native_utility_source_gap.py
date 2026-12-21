@@ -45,6 +45,9 @@ _EXTRA = {
 
 
 _EXTRA['2026.11.1'] = dict(_EXTRA['2026.11.0'])
+_EXTRA['2026.12.0b3'] = {'helpers/event.py': '35a453cdc015a58ce9e49f2dec4da042babd261930a758eac97a7c2138ba0960',
+                        'helpers/start.py': '4b4ef61b0d4eb407a86e8c02ec01af0cf6a5998233b1d1ab2f96a40475abd941'}
+_EXTRA['2026.12.3'] = dict(_EXTRA['2026.12.0b3'])
 
 class UtilitySourceGapError(ValueError):
     """Sanitized refusal; no automatic retry after an attempted handoff."""

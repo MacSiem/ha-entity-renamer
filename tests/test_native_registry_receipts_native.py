@@ -3,6 +3,7 @@
 Synthetic isolated HomeAssistant only. This does not qualify active consumers,
 external editor exclusion, YAML transitions or production migration readiness.
 """
+from core_versions import CORE_12
 from dataclasses import replace
 import importlib
 import json
@@ -25,13 +26,10 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
                                     'native_registry_transition', 'native_input_observation',
                                     'prepared', 'journal', 'transaction')}
 
-    def _b3_profile(self):
-        return importlib.import_module(fixtures.PACKAGE + '.core_profile').__version__ == '2026.12.0b3'
-
     async def _foreign_device_before_intent(self, kind, *, owned_device=False,
                                             foreign_direction='forward', after_native=False):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         active = kind.startswith('active_')
         kind = kind.removeprefix('active_')
@@ -166,7 +164,7 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_restored_placeholder_device_is_not_unrelated(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         f, m = self.f, self.modules
         rr, nr, prep, tx = (m[name] for name in (
@@ -305,30 +303,10 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
         effect_errors = []
         original_apply = adapter.apply
         foreign = []
-        if self._b3_profile():
-            # Profile 2026.12.0b3 (Core 2026.12.0) admits only entity_id moves.
-            # These name/name_by_user changes must be refused by the Coordinator
-            # preflight before any durable record, intent or native API call.
-            registry_before = {kind: Path(f.hass.config.path('.storage', 'core.' + kind + '_registry')).read_bytes()
-                               for kind in ('entity', 'device')}
-            rows_before = [next(row for row in io.document(change.kind)['entities' if change.kind == 'entity'
-                                else 'devices'] if row['id'] == change.identity) for change in changes]
-            with patch.object(io, 'mutate', lambda *args: calls.append(args)):
-                with self.assertRaisesRegex(tx.Refused, 'registry_profile_scope_unsupported'):
-                    await coordinator.apply(plan, plan.fingerprint, operation)
-            self.assertEqual(calls, [])
-            self.assertIsNone(await log.load(operation))
-            self.assertIsNone(chain.active)
-            self.assertEqual([next(row for row in io.document(change.kind)['entities' if change.kind == 'entity'
-                              else 'devices'] if row['id'] == change.identity) for change in changes], rows_before)
-            await f.hass.async_block_till_done()
-            self.assertEqual({kind: Path(f.hass.config.path('.storage', 'core.' + kind + '_registry')).read_bytes()
-                              for kind in ('entity', 'device')}, registry_before)
-            return
 
         async def diagnosed_apply(step, guard):
             from homeassistant.const import __version__
-            if (not active and not foreign and __version__ == '2026.11.1'
+            if (not active and not foreign and __version__ in ('2026.11.1',) + CORE_12
                     and (not later or len(calls) == 1)):
                 foreign.append(f.device.async_get_or_create(config_entry_id=f.entry.entry_id,
                     identifiers={('input_boolean', 'coordinator-unrelated')}, name='Unrelated'))
@@ -400,19 +378,19 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_actual_coordinator_active_foreign_device(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True)
 
     async def test_actual_coordinator_active_owned_device_with_foreign_device(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(active=True, active_device=True)
 
     async def test_actual_coordinator_foreign_device_between_owned_effects(self):
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('Core 11.1 only')
         await self._coordinator_checks_both_intents_at_native_boundary(later=True)
 
@@ -459,37 +437,6 @@ class NativeRegistryReceiptsTests(unittest.IsolatedAsyncioTestCase):
             return tuple(rr.RegistryRawObservation(item.key, item.raw, item.identity)
                          for item in result.files)
 
-        if self._b3_profile():
-            # Profile 2026.12.0b3: the same rule as the post-effect validator
-            # refuses at RegistryReceiptChain.begin (no durable intent) and at
-            # the synchronous native mutation boundary (no registry effect).
-            # The first step's intent is refused by begin (a later step would
-            # first need a completed predecessor, which b3 never admits).
-            record = replace(record, phases=('intent', 'pending'), status='applying')
-            await log.save(record)
-            ctx = tx.PhaseContext(await log.load(operation), 0)
-            before = await observe(chain.reconstruct_inputs())
-            with self.assertRaisesRegex(tx.Refused, 'registry_profile_scope_unsupported'):
-                await chain.begin(ctx, before)
-            self.assertIsNone(chain.active)
-            self.assertEqual(await observe(chain.reconstruct_inputs()), before)
-            for change in changes:
-                before = await observe(chain.reconstruct_inputs())
-                rows = io.document(change.kind)['entities' if change.kind == 'entity' else 'devices']
-                current = next(row for row in rows if row['id'] == change.identity)
-                with self.assertRaisesRegex(tx.Refused, 'registry_profile_scope_unsupported'):
-                    io.mutate(change, change.after)
-                await f.hass.async_block_till_done()
-                self.assertEqual(next(row for row in io.document(change.kind)['entities' if change.kind == 'entity'
-                                      else 'devices'] if row['id'] == change.identity), current)
-                self.assertEqual(await observe(chain.reconstruct_inputs()), before)
-            # An entity_id-only move on an ordinary entity stays admitted.
-            rows = io.document('entity')['entities']
-            plain = next(row for row in rows if row['id'] == f.row.id)
-            moved = nr.PreparedRegistryChange('entity', f.row.id, json.dumps(plain),
-                json.dumps(dict(plain, entity_id=plain['entity_id'] + '_b3_moved')))
-            transition.assert_profile_registry_scope(moved, version='2026.12.0b3')
-            return
         for direction, indices in (('forward', range(2)), ('rollback', reversed(range(2)))):
             for index in indices:
                 phases = list(record.phases)

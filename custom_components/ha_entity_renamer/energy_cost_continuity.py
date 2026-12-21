@@ -54,7 +54,7 @@ def transfer(hass, manager, captured):
     _need(callable(original) and 'async_add_entities' in sensor_manager.__dict__)
     registry = er.async_get(hass)
     pending = dict(captured)
-    if __version__ in ('2026.11.0', '2026.11.1'):
+    if __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         from homeassistant.components.energy.sensor import EnergyCostSensorExtraStoredData
         from homeassistant.helpers import restore_state
         restore = restore_state.async_get(hass)

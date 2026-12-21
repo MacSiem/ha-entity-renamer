@@ -709,7 +709,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         reference = self.plan.native_inputs
         row = self.preparations.plans.get(reference[0]) if reference else None
         payload = row.get('payload') if type(row) is dict else None
-        return (self.version == '2026.11.1'
+        return (self.version in ('2026.11.1', '2026.12.0b3', '2026.12.3')
                 and set(self.plan.required_scopes) == {'registry'}
                 and set(self.plan.verification_adapters) == {'registry'}
                 and all(step.adapter == 'registry' for step in self.plan.steps)
@@ -718,7 +718,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
     def _template_preintent_foreign_eligible(self, sequence, *, owned=None):
         """One independent pre-intent delta for the ordinary Template profile."""
         from .native_template_state_composition import TemplateStateComposition
-        if (self.version != '2026.11.1' or sequence != 0 or owned is not None
+        if (self.version not in ('2026.11.1', '2026.12.0b3', '2026.12.3') or sequence != 0 or owned is not None
                 or self.plan.required_scopes != ('registry', 'yaml')
                 or self.plan.covered_scopes != self.plan.required_scopes
                 or self.plan.verification_adapters != self.plan.required_scopes

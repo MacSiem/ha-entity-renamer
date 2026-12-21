@@ -355,7 +355,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                            ('powercalc', 'template', 'automation', 'script')}
             _need(bool(sources), 'powercalc_source_unqualified')
             pc_sources = tuple(sorted(sources))
-            _need(len(pc_sources) == 1 or __version__ in ('2026.11.0', '2026.11.1'),
+            _need(len(pc_sources) == 1 or __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'),
                   'powercalc_multi_source_version_unsupported')
             pc_original, energy_raw = await _drained(self.hass.async_add_executor_job,
                 lambda: _read_original(root, pc_energy is not None))
@@ -476,12 +476,13 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             _need(False, 'template_requires_reference_parser')
         _need(yaml.ready, 'yaml_proposal_required')
         registry_only = not yaml.patches
-        from .core_profile import __version__ as profile
-        # The 2026.12.0b3 profile (also used by 2026.12.0) qualifies only the
-        # plain template-state route. A registry-only rename (no YAML uses the
-        # entity) has no qualified native validation or runtime readback there;
-        # refuse it by name here instead of after staging, before any effect.
-        _need(not (registry_only and profile == '2026.12.0b3'), 'registry_only_profile_unqualified')
+        from .core_profile import status as core_status
+        # A registry-only rename (no YAML uses the entity) is verified only by
+        # the native validation and runtime readback of a qualified Core. On a
+        # Core release that was never qualified (it borrows the closest older
+        # profile) refuse it by name here, before any effect, instead of
+        # failing a source pin after staging.
+        _need(not registry_only or core_status()['core_qualified'], 'registry_only_profile_unqualified')
         try:
             if mixed_powercalc:
                 _need(not registry_only, 'powercalc_yaml_effect_required')
@@ -673,7 +674,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             check_constant_template_entries(self.hass, self.mapping, entries)
         # Other native helper references also require their own lifecycle route.
         rows = documents['core.entity_registry']['data']['entities']
-        if mixed_powercalc and self.receipt.version in ('2026.11.0', '2026.11.1'):
+        if mixed_powercalc and self.receipt.version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             from .powercalc_group_metadata import controlled_entry_change
             for item in plans:
                 if item.before.get('domain') != 'powercalc':
@@ -756,7 +757,7 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                 from .helper_native import read_entry
                 group = next((item for item in pc_previous.groups if item.entity_id == old
                               and item.registry_id == source[0]['id']), None)
-                if self.receipt.version in ('2026.11.0', '2026.11.1'):
+                if self.receipt.version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                     from .powercalc_group_registry_preparation import prepare_derived_registry
                     from .controlled_powercalc_composition import registry_population_kind
                     _need(registry_population_kind(

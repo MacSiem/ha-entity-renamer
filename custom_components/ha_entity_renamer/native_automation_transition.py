@@ -35,8 +35,8 @@ class NativeAutomationTransition:
         from .core_profile import __version__
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers.entity_component import EntityComponent
-        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1'))
-        self.core111 = __version__ == '2026.11.1'
+        _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.1', '2026.12.0b3', '2026.12.3'))
+        self.core111 = __version__ in ('2026.11.1', '2026.12.0b3', '2026.12.3')
         _need(not self.core111 or (allow_running is True and targets is None)
               or (allow_running is False and type(targets) is tuple and bool(targets)))
         factory = native

@@ -189,9 +189,12 @@ class Pure(unittest.TestCase):
    with self.subTest(version=version):
     n,p=fixture();n.version=version
     self.assertEqual(self.bind(n,p).entries,1)
- def test_b3_is_readonly_discovery_only_with_existing_guards(self):
+ def test_core_12_binds_like_core_11_and_keeps_discovery_guards(self):
+  for version in ('2026.12.0b3','2026.12.3'):
+   with self.subTest(version=version):
+    n,p=fixture();n.version=version
+    self.assertEqual(self.bind(n,p).entries,1)
   n,p=fixture();n.version='2026.12.0b3'
-  self.refuses(n,p)
   module=importlib.import_module(NAME+'.native_configentry_binding')
   result=module.bind_discovery_source_consumer(n,p)
   self.assertEqual(result.entries,1)

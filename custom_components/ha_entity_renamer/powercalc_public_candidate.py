@@ -66,7 +66,7 @@ def build_candidate(original, mapping, version, energy=None, *, mixed=False, sou
         _need(old_group.startswith('sensor.') and new_group.startswith('sensor.'),
               'group_sensor_identity')
         entry_id = group.get('config_entry_id')
-        if mixed and version in ('2026.11.0', '2026.11.1'):
+        if mixed and version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             # The pinned vendor resolves every qualified own ID by unique ID.
             _need(group.get('suggested_object_id') == old_group.removeprefix('sensor.'),
                   'powercalc_suggested_identity')
@@ -80,7 +80,7 @@ def build_candidate(original, mapping, version, energy=None, *, mixed=False, sou
               'group_entry_metadata')
         matches[0]['data']['_energy_entity'] = new_group
         derived_groups[old_group] = new_group.removeprefix('sensor.')
-    if mixed and version in ('2026.11.0', '2026.11.1'):
+    if mixed and version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         from .native_config_transition import _projection
         from .powercalc_group_metadata import controlled_entry_change
         for row in entries:

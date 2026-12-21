@@ -24,7 +24,8 @@ class NativeReceiptedHelperTests(quiescence.NativeHelperQuiescenceTests):
 
     async def _before_start(self, hass, root):
         from homeassistant.const import __version__
-        if __version__ not in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        from core_versions import NATIVE
+        if __version__ not in NATIVE:
             self.skipTest('native helper callbacks require an exact pinned Core')
         from homeassistant.helpers.recorder import async_initialize_recorder
         from homeassistant.setup import async_setup_component

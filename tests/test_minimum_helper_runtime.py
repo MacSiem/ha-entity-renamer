@@ -67,12 +67,15 @@ class HelperVersionSchemaTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_adjacent_and_future_versions_are_not_inferred_supported(self):
         # Since 5.0.0 a release between qualified ones resolves to the closest older
-        # profile (core_profile.resolve). Releases below MINIMUM have no profile, and a
-        # future release resolves to 2026.12.0b3, which has no helper schema entry.
-        for version in ('2025.5.0', '2025.6.0b1', '2024.12.0', '2027.1.0'):
+        # profile (core_profile.resolve). Releases below MINIMUM have no profile.
+        for version in ('2025.5.0', '2025.6.0b1', '2024.12.0'):
             with self.subTest(version=version), self.assertRaisesRegex(
                     ObservationUnavailable, 'ha_version_unsupported'):
                 await self.validate(version, 'threshold', 1)
+        # A future release resolves to 2026.12.3, which (as 2026.11.x) observes
+        # Utility and HomeKit only: a Threshold helper is refused by domain.
+        with self.assertRaisesRegex(ObservationUnavailable, 'helper_domain_unsupported'):
+            await self.validate('2027.1.0', 'threshold', 1)
 
     async def test_nonempty_data_and_subentries_still_refused_on_minimum(self):
         for extra in ({'data': {'entity_id': 'sensor.foreign'}},

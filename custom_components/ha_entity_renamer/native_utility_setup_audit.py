@@ -39,6 +39,8 @@ _MAX_EVENTS = 128
 _MAX_BYTES = 1048576
 _EVENT = 'entity_registry_updated'
 # SHA-256 of full installed public source, SOURCE-READBACK.json (2026-10-25).
+from .core_profile import pins_123
+
 _SOURCES = {'2026.10.2': {'components/utility_meter/sensor.py': 'e70eab00470d87551bbba68516d46b61a07e44422f39d7e3b3ea5ce2eb67d7bb', 'components/utility_meter/__init__.py': '0a29f1ec1f14b4445c5e96401187cbbe3cc166ef49d4d1c350c5f8acc9b1d7dc', 'components/sensor/__init__.py': 'c3cbda48f1cdfae2401e800ab0dd77399b12a64b654b728d0de28f2c07b5fd09', 'helpers/entity_platform.py': '776e21f2ef16715b17e34fe27da33a3d30042b27988d75aaf5461ddcf736b09e', 'helpers/entity_registry.py': 'f77b7ae946a0902136faadb3cfe45d17aca24fa639c43189295e101f5e47f425', 'helpers/restore_state.py': '9f6fcdca1a1b0b7301e2bb9d9ede036241ac06330bd041c54397b0c9eee78128', 'helpers/entity.py': '89d26ab379b47e68c02f3c816a5db7ad830610d39ad022395fe02e7d0b83a424', 'helpers/storage.py': '4d6b26e730eeea198196e2eb01ffc55432d9e79c06a65dca307ce664192e8025', 'core.py': '1fe2fcfb91fbb6edfb4450dad3ae5ebc4e325664770fedbd607d103d91ce4f19', 'config_entries.py': '221e2672e9a8f0ec12fa62edbfdc2ef6d986331855797615c81ecbe99f8840db', 'helpers/registry.py': 'a481648fdca6f27cb19a72ea44e0c42b204674a8f5c10ed52bcedb07ec220cae', 'helpers/helper_integration.py': 'eedfca79e0ac213fcf45cd4bcab6fa82ddd0a511e3723485388ab55657fb8972', 'helpers/device.py': '47cc4afc5d13def0f63fb854a74ae388cb0a877b25c6b717001abae6ca19d4a5'}, '2026.10.4': {'components/utility_meter/sensor.py': 'e70eab00470d87551bbba68516d46b61a07e44422f39d7e3b3ea5ce2eb67d7bb', 'components/utility_meter/__init__.py': '0a29f1ec1f14b4445c5e96401187cbbe3cc166ef49d4d1c350c5f8acc9b1d7dc', 'components/sensor/__init__.py': 'c3cbda48f1cdfae2401e800ab0dd77399b12a64b654b728d0de28f2c07b5fd09', 'helpers/entity_platform.py': '776e21f2ef16715b17e34fe27da33a3d30042b27988d75aaf5461ddcf736b09e', 'helpers/entity_registry.py': 'f77b7ae946a0902136faadb3cfe45d17aca24fa639c43189295e101f5e47f425', 'helpers/restore_state.py': '9f6fcdca1a1b0b7301e2bb9d9ede036241ac06330bd041c54397b0c9eee78128', 'helpers/entity.py': '89d26ab379b47e68c02f3c816a5db7ad830610d39ad022395fe02e7d0b83a424', 'helpers/storage.py': '4d6b26e730eeea198196e2eb01ffc55432d9e79c06a65dca307ce664192e8025', 'core.py': '1fe2fcfb91fbb6edfb4450dad3ae5ebc4e325664770fedbd607d103d91ce4f19', 'config_entries.py': '221e2672e9a8f0ec12fa62edbfdc2ef6d986331855797615c81ecbe99f8840db', 'helpers/registry.py': 'a481648fdca6f27cb19a72ea44e0c42b204674a8f5c10ed52bcedb07ec220cae', 'helpers/helper_integration.py': 'eedfca79e0ac213fcf45cd4bcab6fa82ddd0a511e3723485388ab55657fb8972', 'helpers/device.py': '47cc4afc5d13def0f63fb854a74ae388cb0a877b25c6b717001abae6ca19d4a5'}, '2025.6.0': {'components/utility_meter/sensor.py': '054032cf80af12fcfa79da0b7f32875993b321d1f34b44592f53a9225e04dfed', 'components/utility_meter/__init__.py': '38f388087538a251e300fb83646601c742d5bfb2f1a308f1321aa699029563f0', 'components/sensor/__init__.py': 'c8144af56e98f34adf6b46c78bd81284b870c52573a4ca2f6a9e4e53b7ab5dc9', 'helpers/entity_platform.py': 'e1c976af7fb673fe3b5cf1c62be032c0d0e1740253bff65a528a9503ffca0ed6', 'helpers/entity_registry.py': 'f37dbf51693b7295f27a2d8356142be5aedc6bca8b9d4427405e3d49e25e4d76', 'helpers/restore_state.py': 'e3fad462c178587e3f2d669d8b5fc58c3ebea64af3d477dfacd1109432fb53d3', 'helpers/entity.py': '2c1e501decd5325763ca75314452bf10786aeddfbabfd9b11c3c5ae4ea4e3e44', 'helpers/storage.py': '26671506953b11a9bffc446193205f3ac909e58be13a71387aafdf01c212bfc0', 'core.py': '1b4eee1e4fb701669a4ed941f32bb36a977ce446dfa2c8d1ffb0beadc5a031a2', 'config_entries.py': '306340f94f1387bd6b73162cbc2c37ae1c095025d34b318fcf10b8b6c40dcffb', 'helpers/registry.py': '963a6f6c1042f959c63ee14603243223e4aa76a6f26e731a5848d6be5339cff9', 'helpers/helper_integration.py': '16549a97b848ce3f0e48a87a14dc2c01bb0d9a16289c182aadcc4c13e6186cd1', 'helpers/device.py': 'd74325a0ae07ba29f851d7f8e388e9b3506430b8bf0339d5f161b6c75ff3e841'}}
 
 # Exact Core 11 source images; code-object and native lifecycle proof remain required.
@@ -47,6 +49,23 @@ _SOURCES['2026.11.0'] = {'components/sensor/__init__.py': 'c32317e129eefa68737de
 _SOURCES['2026.11.0']['components/sensor/entity.py'] = '5d1e82b6507fd00739eb1063a9df72279fe72bdca3bd520df1ae3f2d5ddb18fb'
 # 11.1's exact files match 11.0 byte for byte.
 _SOURCES['2026.11.1'] = dict(_SOURCES['2026.11.0'])
+# Core 2026.12 profiles: the same reviewed file set at the 2026.12.0 sources;
+# 2026.12.3 replaces only the files core_profile.pins_123 names.
+_SOURCES['2026.12.0b3'] = {'components/sensor/__init__.py': 'c32317e129eefa68737de087264f046bfd719475d8761f74646b3dd0ef2c5cf2',
+                          'components/sensor/entity.py': '1cdd530e0b132fb5dba362eeadf2ff31516e0dbdbcfec5faccdc8a88b350c264',
+                          'components/utility_meter/__init__.py': 'bfb3eba40233569c109be2940e7fdca4e771d2777750eab4f955f4e38d6c97d9',
+                          'components/utility_meter/sensor.py': 'aec49f34349483053ad0b5d9187ae18330084e3b923e1a51e7196b2d44349f16',
+                          'config_entries.py': '7b8886fb2d1f6b18040f24a249cb24a7a97a73d1962055b8f07501d7011e412e',
+                          'core.py': 'cf2ec4cc9c72ec948b16f3aed56eb0d4525a5bebfb6765a3ab37f5d24d2f4ed9',
+                          'helpers/device.py': '47cc4afc5d13def0f63fb854a74ae388cb0a877b25c6b717001abae6ca19d4a5',
+                          'helpers/entity.py': '95ec598d5e7a83a45896e9aa7748bfa50893801d06d2e74ca9b95da7a2bd9fba',
+                          'helpers/entity_platform.py': '54de3720b12213c52f6420fd0864406eedd97505390aba2cb643275998bb6eeb',
+                          'helpers/entity_registry.py': '67b3f80be09db891ec4fa24b531d5cf68f8a7baac0a3c9eebacd4f268b8ddc1b',
+                          'helpers/helper_integration.py': '04a97f0741e4eaee8afb1ac9491dac1bc47d1bbd8259b5c146d2f5c7e79ed1b9',
+                          'helpers/registry.py': 'a481648fdca6f27cb19a72ea44e0c42b204674a8f5c10ed52bcedb07ec220cae',
+                          'helpers/restore_state.py': '230c1d0568097fdf650142e9a12b631b091083b9a157a9912e8ea9164c94c3ba',
+                          'helpers/storage.py': '6033697f1e4b650a2f99597b3a2a31d002a2b02fa761149c142a88b4f1070e2e'}
+_SOURCES['2026.12.3'] = pins_123(_SOURCES['2026.12.0b3'])
 
 _COMMON_ARGS = frozenset(('aliases', 'area_id', 'categories', 'capabilities',
     'config_entry_id', 'config_subentry_id', 'device_class', 'device_id',
@@ -228,7 +247,7 @@ def _shape(value):
         _need(type(call['before']) is dict and type(call['after']) is dict, 'call_rows')
         _need(type(call['arguments']) is dict and type(call['undefined']) is list,
               'arguments_layout')
-        args = _COMMON_ARGS | (_EXTRA_ARGS if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else set()) | ({'compat_name'} if value['core'] in ('2026.11.0', '2026.11.1') else set())
+        args = _COMMON_ARGS | (_EXTRA_ARGS if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else set()) | ({'compat_name'} if value['core'] in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else set())
         undefined = call['undefined']
         _need(all(type(k) is str for k in undefined)
               and undefined == sorted(set(undefined))
@@ -237,7 +256,7 @@ def _shape(value):
         path, cause = call['path'], call['cause']
         _need(type(path) is list and all(type(k) is str for k in path)
               and tuple(path) in _PATHS
-              and ('add_impl' not in path or value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'))
+              and ('add_impl' not in path or value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'))
               and (path != ['update', 'get_or_create', 'add']
                    or value['core'] == '2025.6.0'), 'caller_path')
         _need(type(cause) is dict and set(cause) == {'kind', 'call'}, 'cause_layout')
@@ -302,7 +321,7 @@ def validate_setup_audit(baseline, expected_snapshot, source_rows, audit, *,
             _need('original_device_class' in args and 'options' not in args, 'add_arguments')
         else:
             state_args = {'original_device_class', 'capabilities', 'supported_features'}
-            if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+            if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
                 state_args.add('original_name')
             _need('original_device_class' in args and set(args) <= state_args,
                   'state_arguments')
@@ -315,7 +334,7 @@ def validate_setup_audit(baseline, expected_snapshot, source_rows, audit, *,
                 # mutation allowance. Other paths must use UNDEFINED.
                 native_state_arg = (call['path'][0] == 'update' and 'state' in call['path']
                     and name in ({'capabilities', 'supported_features', 'original_name'}
-                        if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else {'capabilities', 'supported_features'}))
+                        if value['core'] in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else {'capabilities', 'supported_features'}))
                 _need(('get_or_create' in call['path'] or native_state_arg)
                       and name in before and _same(before[name], arg), 'foreign_argument')
         _need(args.keys() & {'original_device_class', 'options'}, 'empty_arguments')
@@ -385,10 +404,10 @@ def _installed_native():
         compiled[relative] = tuple(_code_objects(compile(raw, str(path), 'exec',
                                       dont_inherit=True, optimize=sys.flags.optimize)))
     methods = dict(_METHODS)
-    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+    if version in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         methods['add_impl'] = ('helpers.entity_platform', 'EntityPlatform', '_async_add_entity_impl')
         methods['dispatch'] = ('core', 'EventBus', '_async_dispatch')
-    if version in ('2026.11.0', '2026.11.1'):
+    if version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
         for name in ('precision', 'sensor_add', 'sensor_update'):
             _, cls, method = methods[name]
             methods[name] = ('components.sensor.entity', cls, method)
@@ -402,7 +421,7 @@ def _installed_native():
         cls = getattr(module, class_name)
         method = getattr(cls, method_name)
         code = getattr(method, '__code__', None)
-        if version in ('2026.11.0', '2026.11.1') and name in ('writer', 'get_or_create'):
+        if version in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') and name in ('writer', 'get_or_create'):
             wrappers = [c for c in compiled['core.py']
                         if c.co_qualname == 'verify_event_loop_thread.<locals>.decorator.<locals>.wrapper']
             _need(len(wrappers) == 1 and code == wrappers[0], 'native_loop_wrapper')
@@ -673,7 +692,7 @@ class NativeUtilitySetupAudit:
               and self._new_entity.platform is self._platform
               and self._platform.hass is self._hass
               and self._platform.config_entry is self._entry, 'entity_binding_lost')
-        names = _COMMON_ARGS | (_EXTRA_ARGS if self._core in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1') else set()) | ({'compat_name'} if self._core in ('2026.11.0', '2026.11.1') else set())
+        names = _COMMON_ARGS | (_EXTRA_ARGS if self._core in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else set()) | ({'compat_name'} if self._core in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') else set())
         _need(set(local) == names | {'self', 'entity_id'}, 'writer_arguments_layout')
         defined, undefined = {}, []
         for name in sorted(names):

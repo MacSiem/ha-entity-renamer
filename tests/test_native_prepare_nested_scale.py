@@ -1,4 +1,5 @@
 """Full retained prepare on isolated Core with nested, native config entries."""
+from core_versions import CORE_12
 import asyncio
 from collections import Counter
 import sys
@@ -20,7 +21,7 @@ class NativeNestedPrepareScaleTests(fixture.NativeRetainedNameFieldsTests):
         from homeassistant.const import __version__
         from homeassistant.helpers import entity_registry as er
         from homeassistant.helpers.json import _orjson_bytes_default_encoder
-        self.assertEqual(__version__, '2026.11.1')
+        self.assertIn(__version__, ('2026.11.1',) + CORE_12)
         runtime, mapping, _, _, _ = await self.restored_source()
         hass = self.f.hass
         entries = []

@@ -69,7 +69,7 @@ def materialize_reverse_images(pss, clones):
     from .native_restore_state_payload import _native, _capture, _canonical, _timestamp
     api = _native()
     version, _, _, _, _, StoredState, RestoredExtraData, _, _ = api
-    if version not in ('2026.11.0', '2026.11.1') or type(pss) is not dict or type(clones) is not dict:
+    if version not in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') or type(pss) is not dict or type(clones) is not dict:
         raise Refused('controlled_powercalc_prefix_materialization_unverified')
     groups = {}
     for group, members in pss.items():

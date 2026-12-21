@@ -108,7 +108,7 @@ class NativeTemplateStateRegistryEffect:
                         and change.before.get('name') != change.after.get('name')
                         and (_controlled_reload(root.composition)
                              and change.before.get('platform') == 'automation'
-                             or __version__ in ('2026.11.0', '2026.11.1')))
+                             or __version__ in ('2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3')))
         excluded = ('entity_id', 'modified_at', 'name') if named_entity else ('entity_id', 'modified_at')
         pure = (script_unique_move or
                 {key: value for key, value in change.before.items() if key not in excluded}

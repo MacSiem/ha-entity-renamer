@@ -10,7 +10,7 @@ class B3NativeObservation(fixture.NativeTemplateConsumerTests):
     async def test_native_cleanup_renderer_and_actual_source_events(self):
         # The product reads the Core profile; 2026.12.0 runs on the 2026.12.0b3 profile.
         __version__ = importlib.import_module(fixture.fixture.fixtures.PACKAGE + '.core_profile').__version__
-        if __version__ != '2026.12.0b3':
+        if __version__ not in ('2026.12.0b3', '2026.12.3'):
             self.skipTest('exact b3 native observation')
         from homeassistant import __file__ as ha_file
         from homeassistant.components.template.template_entity import TemplateEntity

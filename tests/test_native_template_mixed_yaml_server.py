@@ -3,6 +3,7 @@
 The fixture supplies native data, never a Plan or a positive verifier. Owner
 runs this acceptance target through FIFO on the supported actual Core versions.
 """
+from core_versions import CORE_12
 import asyncio
 from contextlib import contextmanager
 import json
@@ -269,7 +270,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         # Core 2026.11.1 admits only the product's real call shapes: the idle
         # lifecycle's explicit idle targets (NativeAutomationLifecycle) or the
         # controlled route's allow_running=True with all automations.
-        scope = {'targets': ('mixed_source',)} if __version__ == '2026.11.1' else {}
+        scope = {'targets': ('mixed_source',)} if __version__ in ('2026.11.1',) + CORE_12 else {}
         transition = native.NativeAutomationTransition(hass, **scope)
         self.assertEqual(transition.enabled, (('mixed_source', enabled),))
         before_ids = {(key, row.id) for key, row in self.f.entity.entities.items()}
@@ -325,7 +326,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_core111_targeted_idle_transition_real_sources(self):
         from homeassistant.const import __version__
         from homeassistant.core import Context
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('exact Core 2026.11.1 capability')
         await self.data()
         hass, root = self.f.hass, self.f.root
@@ -1030,7 +1031,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_controlled_lifecycle_orphans_and_legacy_admission(self):
         from dataclasses import replace
         from homeassistant.const import __version__
-        if __version__ != '2026.11.1':
+        if __version__ not in ('2026.11.1',) + CORE_12:
             self.skipTest('exact Core 2026.11.1 capability')
         runtime, mapping, _, _, _ = await self.data()
         hass, root = self.f.hass, self.f.root
@@ -1087,7 +1088,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         # Review refuses it (test_observing_trigger_refuses_controlled_review),
         # so the positive flow uses a `to:` trigger that never sees the rename.
         runtime, mapping, uuids, dependents, original = await self.data(
-            trigger_to=None if __version__ == '2026.11.1' else RENAME_SAFE_TO)
+            trigger_to=None if __version__ in ('2026.11.1',) + CORE_12 else RENAME_SAFE_TO)
         hass, root = self.f.hass, self.f.root
         foreign = foreign_listener = None
         foreign_events = []
@@ -1230,7 +1231,7 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         # controlled reload route (every other Core) leave the registry/YAML
         # receipt chain as their required forward evidence.
         controlled = self.module('native_template_state_composition').ControlledReloadComposition
-        chain_receipts = is_prefix or (type(composition) is controlled and __version__ != '2026.11.1')
+        chain_receipts = is_prefix or (type(composition) is controlled and __version__ not in ('2026.11.1',) + CORE_12)
         if chain_receipts:
             receipt_id = self.module('native_registry_receipts')._event_id
             chain_id = receipt_id(['root', result['operation_id'], result['fingerprint']])

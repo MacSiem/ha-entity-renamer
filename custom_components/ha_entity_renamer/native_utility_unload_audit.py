@@ -286,7 +286,7 @@ class NativeUtilityUnloadAudit:
             (self._modules['core'].StateMachine, 'get'),
             (self._modules['core'].StateMachine, 'async_set_internal'),
             (self._modules['core'].State, '__init__')]
-        if self.core in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1'):
+        if self.core in ('2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3'):
             self._refs.append((self.er, 'async_get_legacy_friendly_name'))
         from .native_unload_code_proof import prove_methods
         try:
@@ -310,7 +310,10 @@ class NativeUtilityUnloadAudit:
             (self.er.RegistryEntry, 'as_storage_fragment')))
 
     def _pins_live(self):
-        _need(import_module('homeassistant.const').__version__ == self.core, 'core_changed')
+        # self.core is the Core profile (2026.12.0 runs on 2026.12.0b3); compare
+        # the installed release through the same resolution, never inferred.
+        from .core_profile import resolve
+        _need(resolve(import_module('homeassistant.const').__version__)[0] == self.core, 'core_changed')
         for relative, digest in self._pins.items():
             path = self._root / relative
             _need(path.resolve() == path and hashlib.sha256(path.read_bytes()).hexdigest()
