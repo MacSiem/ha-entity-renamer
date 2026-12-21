@@ -8,7 +8,7 @@ are not listed for that release.
 This runner is also the guardian of the test process tree, the same contract
 as tests/native_unit_probe.py: it is a Linux child subreaper, it owns one
 record /config/renamer-unit-<token>.pid with its pid and /proc start time, and
-every module runs as its child (`python -m unittest <module>`). Fixture network
+every module runs as its child (unittest for that module, see _UNITTEST). Fixture network
 evidence (tests/mixed_fixture_census.py) accepts only processes descended from
 that record, plus the container init. Run it as the container's command with
 `--entrypoint python`, so no service supervisor runs beside the tests.
@@ -85,6 +85,20 @@ def _select(document, version, job):
     return [name for name in modules if name in jobs[job]]
 
 
+# `python -m unittest <name>`, then one explicit full garbage collection while
+# the interpreter is intact. On the 2026.10.4 image (CPython 3.14.9) the
+# implicit collection during interpreter finalization segfaulted after every
+# test had passed, depending only on code layout (any test-file edit could
+# flip it; running the same collection before exit never crashed). Normal
+# finalization still follows, and a crash there still fails the module.
+_UNITTEST = ('import gc, sys, unittest\n'
+             'program = unittest.main(module=None, argv=["python -m unittest"] + sys.argv[1:], exit=False)\n'
+             'gc.collect()\n'
+             'result = program.result\n'
+             'sys.exit(5 if result.testsRun == 0 and not result.skipped\n'
+             '         else 0 if result.wasSuccessful() else 1)\n')
+
+
 def _run(modules, timeouts, version):
     failed = []
     for index, name in enumerate(modules, 1):
@@ -92,7 +106,7 @@ def _run(modules, timeouts, version):
         limit = timeouts.get(name, TIMEOUT)
         # Same layout as tests/native_unit_probe.py: repository root as the
         # working directory, with the repository and tests/ on sys.path.
-        child = subprocess.Popen([sys.executable, '-m', 'unittest', name], cwd=ROOT)
+        child = subprocess.Popen([sys.executable, '-c', _UNITTEST, name], cwd=ROOT)
         try:
             code = child.wait(timeout=limit)
             outcome = 'ok' if code == 0 else 'FAILED'
