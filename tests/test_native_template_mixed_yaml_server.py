@@ -371,7 +371,9 @@ class NativeTemplateMixedYAMLServerTests(unittest.IsolatedAsyncioTestCase):
         native = self.module('native_automation_transition')
         refused = self.module('transaction').Refused
         targets = ('selected', 'selected_off')
-        with patch('homeassistant.const.__version__', '2026.12.0b3'):
+        # Core 2026.12 uses this route since 5.0.0; a Core below MINIMUM has
+        # no profile and is refused.
+        with patch('homeassistant.const.__version__', '2025.5.0'):
             with self.assertRaises(refused):
                 native.NativeAutomationTransition(hass, targets=targets)
         transition = native.NativeAutomationTransition(hass, targets=targets)
