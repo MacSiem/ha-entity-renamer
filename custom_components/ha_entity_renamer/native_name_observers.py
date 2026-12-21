@@ -27,6 +27,28 @@ def _core11_name_rewrite_unchanged(row, change, strip):
                == row.original_name_unprefixed for image in (change.before, change.after))
 
 
+def _device_info_fields(info):
+    """Return the set fields of an entity's device info as a plain dict, or None.
+
+    Core up to 2026.10 returns a TypedDict (a plain dict). Core 2026.11+ returns
+    the DeviceInfo dataclass; its as_dict() lists the set fields and, unlike the
+    mapping compatibility layer, reports no deprecated use. ChildDeviceInfo and
+    any other mapping are not a device Core re-creates the same way, so they
+    yield None and the caller refuses.
+    """
+    if type(info) is dict:
+        return info
+    if info is None:
+        return None
+    from homeassistant.helpers import device_registry as dr
+    native = getattr(dr, 'DeviceInfo', None)
+    if not (isinstance(native, type) and type(info) is native
+            and callable(getattr(native, 'as_dict', None))):
+        return None
+    fields = info.as_dict()
+    return fields if type(fields) is dict else None
+
+
 def _device_has_config_entry(device, entry_id):
     """Use Core's singular association while preserving composite membership."""
     from .core_profile import __version__
@@ -177,13 +199,19 @@ class NativeNameObserver:
         require(entity is not None, 'readd_device_runtime_missing')
         platform = entity.platform
         entry = getattr(platform, 'config_entry', None)
-        info = entity.device_info
+        info = _device_info_fields(entity.device_info)
         require(entry is not None and entry.entry_id == row.config_entry_id
-                and type(info) is dict, 'readd_device_info_missing')
+                and info is not None, 'readd_device_info_missing')
+        # suggested_area and via_device are checked below against the registry
+        # rules of every supported Core; translation_key/translation_placeholders
+        # stay refused, as re-add rewrites the device name from the translation cache.
         allowed = {'identifiers', 'connections', 'name', 'manufacturer', 'model',
                    'model_id', 'hw_version', 'sw_version', 'serial_number',
-                   'configuration_url', 'entry_type'}
-        require(set(info) <= allowed, 'readd_device_info_unsupported')
+                   'configuration_url', 'entry_type', 'suggested_area', 'via_device',
+                   'via_device_id'}
+        require(set(info) <= allowed
+                and not {'via_device', 'via_device_id'} <= set(info),
+                'readd_device_info_unsupported')
         identifiers, connections = info.get('identifiers', set()), info.get('connections', set())
         require(type(identifiers) is set and type(connections) is set
                 and bool(identifiers or connections), 'readd_device_identity_missing')
@@ -202,7 +230,30 @@ class NativeNameObserver:
                 and identifiers <= device.identifiers and connections <= device.connections
                 and _device_has_config_entry(device, entry.entry_id),
                 'readd_device_identity_changed')
-        for key in set(info) - {'identifiers', 'connections'}:
+        if 'suggested_area' in info:
+            # Core 2025.6 assigns the suggested area to an existing device that has
+            # no area; Core 2026.10+ uses it only for a new device.
+            area = info['suggested_area']
+            require(area is None or type(area) is str, 'readd_device_info_unsupported')
+            require(not area or device.area_id is not None, 'readd_device_area_unverified')
+        if 'via_device' in info:
+            via = info['via_device']
+            if via is None:
+                require(device.via_device_id is None, 'readd_device_via_changed')
+            else:
+                require(type(via) is tuple and len(via) == 2
+                        and all(type(part) is str for part in via),
+                        'readd_device_info_unsupported')
+                # Each Core resolves the identifier with its own preference order;
+                # a single registered match is the same device under all of them.
+                if hasattr(registry, 'async_get_devices'):
+                    hits = list(registry.async_get_devices(identifiers={via}))
+                else:
+                    hit = registry.async_get_device(identifiers={via})
+                    hits = [] if hit is None else [hit]
+                require(len(hits) == 1 and hits[0].id != device.id
+                        and device.via_device_id == hits[0].id, 'readd_device_via_changed')
+        for key in set(info) - {'identifiers', 'connections', 'suggested_area', 'via_device'}:
             require(hasattr(device, key) and getattr(device, key) == info[key],
                     'readd_device_metadata_changed')
 
