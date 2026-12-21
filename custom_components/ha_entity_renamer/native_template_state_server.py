@@ -476,6 +476,12 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
             _need(False, 'template_requires_reference_parser')
         _need(yaml.ready, 'yaml_proposal_required')
         registry_only = not yaml.patches
+        from .core_profile import __version__ as profile
+        # The 2026.12.0b3 profile (also used by 2026.12.0) qualifies only the
+        # plain template-state route. A registry-only rename (no YAML uses the
+        # entity) has no qualified native validation or runtime readback there;
+        # refuse it by name here instead of after staging, before any effect.
+        _need(not (registry_only and profile == '2026.12.0b3'), 'registry_only_profile_unqualified')
         try:
             if mixed_powercalc:
                 _need(not registry_only, 'powercalc_yaml_effect_required')

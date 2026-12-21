@@ -276,7 +276,7 @@ class UnsupportedCorePrepareTests(unittest.TestCase):
         from pathlib import Path
         js = (Path(__file__).resolve().parents[1]
               / 'custom_components/ha_entity_renamer/www/ha-entity-renamer.js').read_text()
-        self.assertIn("'unsupported_script_state_trigger', 'unsupported_core_version'].includes", js)
+        self.assertIn("'unsupported_script_state_trigger', 'unsupported_core_version', ", js)
         self.assertIn("m.refusalCode === 'unsupported_core_version' ? this._migrationText("
                       "'This Home Assistant version is below the minimum", js)
         self.assertIn('Ta wersja Home Assistant jest starsza niż minimalna', js)

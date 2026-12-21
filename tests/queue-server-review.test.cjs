@@ -196,6 +196,18 @@ for (const language of ['en', 'pl']) test(`automation refusal explains its manua
   assert.equal(writes(f).length, 0);
 });
 
+for (const language of ['en', 'pl']) test(`registry-only refusal on an unqualified Core profile is named ${language}`, async t => {
+  const f = await fixture(t, language);
+  f.handlers['ha_entity_renamer/prepare'] = () => Promise.reject({code:'unsupported_registry_only_core'});
+  await f.card._prepareMigration();
+  const dialog = f.card.shadowRoot.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, language === 'pl' ? /nie można jeszcze zweryfikować zmiany nazwy encji, której nie używa żadna konfiguracja YAML.*Niczego nie zmieniono/s : /renaming an entity that no YAML configuration uses cannot be verified yet.*Nothing was changed/s);
+  assert.match(dialog.textContent, language === 'pl' ? /Poczekaj na aktualizację Entity Renamer/ : /Wait for an Entity Renamer update/);
+  assert.doesNotMatch(dialog.textContent, language === 'pl' ? /Przyczyna nie jest znana/ : /The reason is not known/);
+  assert.equal(f.card.shadowRoot.getElementById('applyMigration'), null);
+  assert.equal(writes(f).length, 0);
+});
+
 test('malformed server review cannot offer apply',async t=>{
   const f=await fixture(t);f.review.changes[0].fields=null;
   await f.card._prepareMigration();assert.equal(f.card._migration.stage,'refused');assert.equal(f.card.shadowRoot.getElementById('applyMigration'),null);

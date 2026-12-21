@@ -30,6 +30,11 @@
   longer stops with the generic "The rename review could not be verified"
   error. On releases older than 2025.6.0, preparing a review is refused with
   a message to update Home Assistant.
+- On Home Assistant 2026.12.0, renaming an entity that no YAML configuration
+  uses (for example an entity of a device) is refused with "renaming an
+  entity that no YAML configuration uses cannot be verified yet" instead of
+  the generic "The rename review could not be verified" error. Nothing is
+  written in either case.
 - On Home Assistant 2026.11 and newer, a rename that would need the
   script-scoped checks is now refused as "This selection cannot be verified
   for migration" instead of the generic "The rename review could not be

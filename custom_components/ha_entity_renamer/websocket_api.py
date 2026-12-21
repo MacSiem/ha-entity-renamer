@@ -300,6 +300,9 @@ async def ws_prepare(hass, connection, message):
             'controlled_automation_trigger_unsupported':
                 ('unsupported_automation_trigger', 'An enabled automation is triggered by an entity in this '
                  'selection; renaming it now would run that automation. Nothing was applied'),
+            'template_state_server_registry_only_profile_unqualified':
+                ('unsupported_registry_only_core', 'On this Home Assistant version, renaming an entity '
+                 'that no YAML configuration uses cannot be verified yet. Nothing was changed'),
             'unresolved_operation_overlap':
                 ('unresolved_operation_overlap', 'An earlier rename of these entities is not resolved. '
                  'Open migration recovery and inspect that operation first. Nothing was applied'),
