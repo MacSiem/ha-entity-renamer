@@ -286,6 +286,38 @@ def census_coverage(census, discovered):
     return result, {'independent_census': 'UNKNOWN:fixture_not_complete'}
 
 
+# Core-owned Stores whose first write Core itself schedules with a delay while
+# a fixture is running: http (180 s after start on Core 2025.6) and the repairs
+# issue registry (10 s). No rename touches them.
+CORE_DELAYED_STORE_KEYS = frozenset(('http', 'repairs.issue_registry'))
+
+
+async def settle_core_delayed_stores(hass, keys=CORE_DELAYED_STORE_KEYS):
+    """Write the data Core already scheduled for its own delayed Stores.
+
+    A long native test can otherwise take ORIGINAL before such a delayed write
+    and a later snapshot after it, so bounded readback reports a file_membership
+    change that no rename caused. Settling before every snapshot binds each
+    snapshot to Core's settled stores instead of weakening the readback fence.
+    Only data Core itself queued is written; nothing is invented or removed.
+    """
+    import gc
+    from homeassistant.helpers.storage import Store
+    await hass.async_block_till_done()
+    settled = []
+    stores = [o for o in gc.get_objects() if isinstance(o, Store)]
+    for store in stores:
+        if getattr(store, 'hass', None) is not hass or store.key not in keys:
+            continue
+        if store._data is not None:
+            await store._async_handle_write_data()
+            settled.append(store.key)
+        if store._data is not None or store._delay_handle is not None:
+            raise AssertionError('core delayed store unsettled: ' + store.key)
+    await hass.async_block_till_done()
+    return sorted(settled)
+
+
 async def fresh_inverse_after_apply(runtime, hass, operation_id, fingerprint, applied, refresh):
     """Inspect every apply outcome and never replay or infer permission to undo."""
     inspected = await runtime.recovery_inspect(hass, operation_id, fingerprint,

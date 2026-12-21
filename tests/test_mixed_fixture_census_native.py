@@ -7,7 +7,7 @@ import tempfile
 import shutil
 
 import test_native_template_mixed_yaml_server as mixed
-from mixed_fixture_census import collect_native, consumer_evidence, census_coverage, fresh_inverse_after_apply
+from mixed_fixture_census import collect_native, consumer_evidence, census_coverage, fresh_inverse_after_apply, settle_core_delayed_stores
 from batch_readback import Edit, JSONStoreEdit, RowChange, capture_tree, compare, discovery_coverage, native_location_snapshot, native_empty_auth_snapshot
 
 
@@ -126,9 +126,13 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(snapshots.cleanup)
 
         async def capture(name, current_mapping):
+            # Core's own delayed first writes (http, repairs) must not land
+            # between ORIGINAL and a later snapshot.
+            await settle_core_delayed_stores(hass)
             census = await collect_native(hass, root, self.producer, current_mapping)
             self.assert_fixture_samples(census)
             await self._flush_documents()
+            await settle_core_delayed_stores(hass)
             graph = self.module('yaml_plan').plan_yaml(str(root), current_mapping)
             row = self.f.entity.async_get(old) or self.f.entity.async_get(new)
             proposal = {'entities': [{'entity_id': old, 'proposed_entity_id': new,
@@ -457,11 +461,13 @@ class NativeMixedFixtureCensusTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(snapshots.cleanup)
 
         async def capture(label, current_mapping):
+            await settle_core_delayed_stores(hass)
             census = await collect_native(hass, root, self.producer, current_mapping)
             if evidence := os.environ.get('RENAMER_BATCH_EVIDENCE'):
                 (Path(evidence) / (label + '-census.json')).write_text(
                     json.dumps(census, sort_keys=True, indent=2))
             await self._flush_documents()
+            await settle_core_delayed_stores(hass)
             graph = self.module('yaml_plan').plan_yaml(root, current_mapping)
             row = self.f.entity.async_get(old) or self.f.entity.async_get(new)
             proposal = {'entities': [{'entity_id': old, 'proposed_entity_id': new,
