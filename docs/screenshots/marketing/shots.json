@@ -1,0 +1,48 @@
+{
+  "root": "/private/tmp/claude-501/s/313991504018/scratchpad/shots/render/ha-entity-renamer-v4.6.2",
+  "out": "/Volumes/Samsung_SSD/dev/repos/ha-entity-renamer-shots-20261221/docs/screenshots/marketing",
+  "dpr": 2,
+  "forbid": [
+    "QA ",
+    "QA_",
+    "Synthetic",
+    "synthetic",
+    "Demo",
+    "Test ",
+    "Lorem",
+    "Unknown error",
+    "failed"
+  ],
+  "shots": [
+    {
+      "file": "01-automatic-ids-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?theme=light&view=automatic",
+      "width": 480,
+      "selector": "ha-entity-renamer",
+      "wait": 4000
+    },
+    {
+      "file": "02-queue-impact-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?theme=light&view=queue",
+      "width": 480,
+      "selector": "ha-entity-renamer",
+      "wait": 5000,
+      "maxHeight": 1062
+    },
+    {
+      "file": "03-devices-dark.png",
+      "url": "/docs/screenshots/marketing/harness.html?theme=dark&view=devices",
+      "width": 480,
+      "selector": "ha-entity-renamer",
+      "wait": 3000
+    },
+    {
+      "file": "04-history-light.png",
+      "url": "/docs/screenshots/marketing/harness.html?theme=light&view=log",
+      "width": 480,
+      "selector": "ha-entity-renamer",
+      "wait": 8000,
+      "maxHeight": 1095
+    }
+  ]
+}

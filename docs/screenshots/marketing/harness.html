@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Entity Renamer marketing harness</title>
+<style>
+  html, body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body.light { background: #f4f5f7; color: #1f2937; }
+  body.light ha-entity-renamer { --card-background-color: #ffffff; --primary-background-color: #f4f5f7; --primary-text-color: #1f2937; --secondary-text-color: #6b7280; --divider-color: #e5e7eb; }
+  body.dark { background: #111318; color: #e5e7eb; }
+  body.dark ha-entity-renamer { --card-background-color: #1c1e26; --primary-background-color: #111318; --primary-text-color: #e5e7eb; --secondary-text-color: #9ca3af; --divider-color: #2d3140; }
+  ha-entity-renamer { display: block; }
+</style>
+</head>
+<body>
+<script>
+// Marketing harness for Entity Renamer: an invented home, mocked HA registry APIs.
+const params = new URLSearchParams(location.search);
+const THEME = params.get('theme') === 'dark' ? 'dark' : 'light';
+const VIEW = params.get('view') || 'automatic';
+const WIDTH = Number(params.get('width') || 480);
+document.body.className = THEME;
+const USER = { id: '7c1f3e2a9b8d4c6e', name: 'Alex', is_admin: true, is_owner: true };
+try {
+  localStorage.setItem('ha-entity-renamer-support-dismissed', '1');
+  localStorage.setItem('ha-intro-dismissed-ha-entity-renamer', '1');
+  localStorage.setItem('ha-intro-dismissed-ha-entity-renamer:' + encodeURIComponent(USER.id), '1');
+  localStorage.setItem('ha-entity-renamer-migration-notice-v1:' + encodeURIComponent(JSON.stringify([location.origin, USER.id])), '1');
+} catch (e) {}
+</script>
+<script src="../../../ha-entity-renamer.js"></script>
+<script>
+(function () {
+  const now = Date.now() / 1000;
+  const DAY = 86400;
+  const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+  const devices = [
+    { id: 'a1f0c3d2e4b5', name: 'LUMI lumi.weather', name_by_user: 'Kitchen Climate Sensor', manufacturer: 'Aqara', model: 'WSDCGQ11LM', created_at: now - 210 * DAY },
+    { id: 'b2e1d4c3f5a6', name: 'LUMI lumi.sensor_motion.aq2', name_by_user: 'Hallway Motion Sensor', manufacturer: 'Aqara', model: 'RTCGQ11LM', created_at: now - 180 * DAY },
+    { id: 'c3d2e5f4a6b7', name: 'LUMI lumi.sensor_wleak.aq1', name_by_user: 'Kitchen Leak Sensor', manufacturer: 'Aqara', model: 'SJCGQ11LM', created_at: now - 150 * DAY },
+    { id: 'd4c3f6a5b7c8', name: 'TRADFRI bulb E27 WS opal 980lm', name_by_user: 'Living Room Lamp', manufacturer: 'IKEA of Sweden', model: 'LED1545G12', created_at: now - 320 * DAY },
+    { id: 'e5b4a7c6d8e9', name: 'shellyplus1pm-a8032ab1c2d4', name_by_user: 'Garage Door Relay', manufacturer: 'Shelly', model: 'Shelly Plus 1PM', created_at: now - 95 * DAY },
+    { id: 'f6a5b8d7e9f0', name: 'Sonos One', name_by_user: 'Bedroom Speaker', manufacturer: 'Sonos', model: 'One (Gen 2)', created_at: now - 400 * DAY },
+    { id: 'a7b6c9e8f0a1', name: 'Nuki Smart Lock 3.0 Pro', name_by_user: 'Front Door Lock', manufacturer: 'Nuki', model: 'Smart Lock 3.0 Pro', created_at: now - 60 * DAY },
+    { id: 'b8c7d0f9a1b2', name: 'LUMI lumi.sensor_magnet.aq2', name_by_user: 'Balcony Door Sensor', manufacturer: 'Aqara', model: 'MCCGQ11LM', created_at: now - 2 * DAY },
+    { id: 'c9d8e1a0b2c3', name: 'Smart Thermostat RU4213', name_by_user: 'Office Thermostat', manufacturer: 'tado°', model: 'RU02', created_at: now - 3 * DAY },
+  ];
+
+  let seq = 0;
+  const ent = (entity_id, device_id, original_name, extra = {}) => {
+    const dev = devices.find(d => d.id === device_id);
+    seq++;
+    return { id: 'e' + (1000 + seq).toString(16) + 'f3b9c2', entity_id, device_id, platform: extra.platform || 'mqtt',
+      unique_id: (extra.uid || entity_id.split('.')[1]) + '_uid', name: null, original_name,
+      has_entity_name: true, created_at: extra.created_at || (dev ? dev.created_at : now - 300 * DAY), ...extra };
+  };
+  const entities = [
+    ent('sensor.0x00158d0001a2b3c4_temperature', 'a1f0c3d2e4b5', 'Temperature'),
+    ent('sensor.0x00158d0001a2b3c4_humidity', 'a1f0c3d2e4b5', 'Humidity'),
+    ent('sensor.0x00158d0001a2b3c4_pressure', 'a1f0c3d2e4b5', 'Pressure'),
+    ent('sensor.0x00158d0001a2b3c4_battery', 'a1f0c3d2e4b5', 'Battery'),
+    ent('binary_sensor.0x00158d0002f1e0a9_occupancy', 'b2e1d4c3f5a6', 'Occupancy'),
+    ent('sensor.0x00158d0002f1e0a9_illuminance', 'b2e1d4c3f5a6', 'Illuminance'),
+    ent('sensor.0x00158d0002f1e0a9_battery', 'b2e1d4c3f5a6', 'Battery'),
+    ent('binary_sensor.0x00158d0004c5d6e7_water_leak', 'c3d2e5f4a6b7', 'Water leak'),
+    ent('sensor.0x00158d0004c5d6e7_battery', 'c3d2e5f4a6b7', 'Battery'),
+    ent('light.tradfri_bulb_e27_ws_opal_980lm', 'd4c3f6a5b7c8', null, { platform: 'zha' }),
+    ent('switch.shellyplus1pm_a8032ab1c2d4_switch_0', 'e5b4a7c6d8e9', null, { platform: 'shelly' }),
+    ent('sensor.shellyplus1pm_a8032ab1c2d4_switch_0_power', 'e5b4a7c6d8e9', 'Power', { platform: 'shelly' }),
+    ent('sensor.shellyplus1pm_a8032ab1c2d4_switch_0_energy', 'e5b4a7c6d8e9', 'Energy', { platform: 'shelly' }),
+    ent('media_player.sonos_one_2', 'f6a5b8d7e9f0', null, { platform: 'sonos' }),
+    ent('switch.sonos_one_2_crossfade', 'f6a5b8d7e9f0', 'Crossfade', { platform: 'sonos' }),
+    ent('lock.nuki_3a7f21b4', 'a7b6c9e8f0a1', null, { platform: 'nuki' }),
+    ent('sensor.nuki_3a7f21b4_battery', 'a7b6c9e8f0a1', 'Battery', { platform: 'nuki' }),
+    ent('binary_sensor.0x00158d00054a8b1f_contact', 'b8c7d0f9a1b2', 'Door'),
+    ent('sensor.0x00158d00054a8b1f_battery', 'b8c7d0f9a1b2', 'Battery'),
+    ent('climate.tado_smart_thermostat_ru4213', 'c9d8e1a0b2c3', null, { platform: 'tado' }),
+    ent('sensor.office_thermostat_humidity', 'c9d8e1a0b2c3', 'Humidity', { platform: 'tado' }),
+    // Helper without a device that already owns the name HA would propose for the leak sensor battery.
+    ent('sensor.kitchen_leak_sensor_battery', null, 'Kitchen leak sensor battery', { platform: 'template' }),
+  ];
+  // HA cannot derive an automatic ID for these (entity has no translatable name / integration-defined).
+  const NO_AUTOMATIC = new Set(['switch.sonos_one_2_crossfade']);
+
+  const automaticId = id => {
+    const e = entities.find(x => x.entity_id === id);
+    if (!e || NO_AUTOMATIC.has(id)) return null;
+    const dev = devices.find(d => d.id === e.device_id);
+    const base = dev ? (dev.name_by_user || dev.name) : '';
+    const name = e.name || e.original_name;
+    return id.split('.')[0] + '.' + slug(name ? base + ' ' + name : base);
+  };
+
+  const RELATED = {
+    'binary_sensor.0x00158d0002f1e0a9_occupancy': { automation: ['automation.hallway_lights_at_night', 'automation.away_mode_alert'] },
+    'sensor.0x00158d0002f1e0a9_illuminance': { automation: ['automation.hallway_lights_at_night'] },
+    'binary_sensor.0x00158d0004c5d6e7_water_leak': { automation: ['automation.water_leak_alert'], script: ['script.notify_family'] },
+    'light.tradfri_bulb_e27_ws_opal_980lm': { automation: ['automation.sunset_lights'], scene: ['scene.movie_mode', 'scene.evening_relax'] },
+    'switch.shellyplus1pm_a8032ab1c2d4_switch_0': { script: ['script.open_garage'], automation: ['automation.close_garage_at_night'] },
+    'sensor.0x00158d0001a2b3c4_temperature': { automation: ['automation.kitchen_hood_boost'] },
+    'lock.nuki_3a7f21b4': { automation: ['automation.lock_door_at_bedtime'], script: ['script.goodnight'] },
+  };
+  const friendly = {
+    'automation.hallway_lights_at_night': 'Hallway lights at night', 'automation.away_mode_alert': 'Away mode alert',
+    'automation.water_leak_alert': 'Water leak alert', 'script.notify_family': 'Notify family',
+    'automation.sunset_lights': 'Sunset lights', 'scene.movie_mode': 'Movie mode', 'scene.evening_relax': 'Evening relax',
+    'script.open_garage': 'Open garage', 'automation.close_garage_at_night': 'Close garage at night',
+    'automation.kitchen_hood_boost': 'Kitchen hood boost', 'automation.lock_door_at_bedtime': 'Lock door at bedtime',
+    'script.goodnight': 'Goodnight',
+  };
+  const states = {};
+  for (const [id, name] of Object.entries(friendly)) states[id] = { entity_id: id, state: id.startsWith('scene') ? 'scening' : 'on', attributes: { friendly_name: name } };
+
+  const LOVELACE = {
+    default: { views: [{ title: 'Home', cards: [
+      { type: 'thermostat', entity: 'climate.tado_smart_thermostat_ru4213' },
+      { type: 'entities', entities: ['light.tradfri_bulb_e27_ws_opal_980lm', 'lock.nuki_3a7f21b4', 'switch.shellyplus1pm_a8032ab1c2d4_switch_0'] },
+      { type: 'glance', entities: ['sensor.0x00158d0001a2b3c4_temperature', 'sensor.0x00158d0001a2b3c4_humidity', 'binary_sensor.0x00158d0004c5d6e7_water_leak'] } ] }] },
+    'dashboard-energy': { views: [{ title: 'Energy', cards: [{ type: 'statistics-graph', entities: ['sensor.shellyplus1pm_a8032ab1c2d4_switch_0_power', 'sensor.shellyplus1pm_a8032ab1c2d4_switch_0_energy'] }] }] },
+    'dashboard-security': { views: [{ title: 'Security', cards: [{ type: 'entities', entities: ['binary_sensor.0x00158d0002f1e0a9_occupancy', 'binary_sensor.0x00158d00054a8b1f_contact', 'lock.nuki_3a7f21b4'] }] }] },
+  };
+
+  const listeners = {};
+  const connection = {
+    connected: true,
+    addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+    removeEventListener: (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter(f => f !== fn); },
+    subscribeEvents: () => Promise.resolve(() => {}),
+    subscribeMessage: () => Promise.resolve(() => {}),
+  };
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const hass = {
+    language: 'en', locale: { language: 'en', number_format: 'language', time_format: '24' },
+    themes: { darkMode: THEME === 'dark' }, user: USER, states, services: {}, connection,
+    callWS: async (msg) => {
+      const t = String(msg && msg.type || '');
+      await new Promise(r => setTimeout(r, 15));
+      if (t === 'config/device_registry/list') return clone(devices);
+      if (t === 'config/entity_registry/list') return clone(entities);
+      if (t === 'config/area_registry/list') return [
+        { area_id: 'kitchen', name: 'Kitchen' }, { area_id: 'hallway', name: 'Hallway' }, { area_id: 'living_room', name: 'Living Room' },
+        { area_id: 'garage', name: 'Garage' }, { area_id: 'bedroom', name: 'Bedroom' }, { area_id: 'office', name: 'Office' }];
+      if (t === 'config/entity_registry/get_automatic_entity_ids') {
+        const out = {}; for (const id of msg.entity_ids) out[id] = automaticId(id); return out;
+      }
+      if (t === 'search/related') return RELATED[msg.item_id] || {};
+      if (t === 'lovelace/dashboards/list') return [{ url_path: 'dashboard-energy', title: 'Energy' }, { url_path: 'dashboard-security', title: 'Security' }];
+      if (t === 'lovelace/config') return clone(LOVELACE[msg.url_path || 'default'] || { views: [] });
+      if (t === 'config/entity_registry/update') {
+        const e = entities.find(x => x.entity_id === msg.entity_id);
+        if (!e) throw new Error('Entity not found');
+        if (msg.new_entity_id) e.entity_id = msg.new_entity_id;
+        if ('name' in msg) e.name = msg.name;
+        return { entity_entry: clone(e) };
+      }
+      if (t === 'config/device_registry/update') {
+        const d = devices.find(x => x.id === msg.device_id); if (d) d.name_by_user = msg.name_by_user; return clone(d);
+      }
+      return {};
+    },
+    callApi: async () => ({}),
+    callService: async () => ({}),
+  };
+
+  const card = document.createElement('ha-entity-renamer');
+  card.style.width = WIDTH + 'px';
+  document.body.appendChild(card);
+  card.setConfig({ type: 'custom:ha-entity-renamer', title: 'Entity Renamer' });
+  card.hass = hass;
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = sel => card.shadowRoot.querySelector(sel);
+  const $$ = sel => Array.from(card.shadowRoot.querySelectorAll(sel));
+  const click = async (sel, ms = 250) => { const el = $(sel); if (el) el.click(); else console.warn('missing', sel); await sleep(ms); };
+  const tab = name => click(`[data-tab="${name}"]`);
+  const openGroups = names => { for (const d of $$('details[data-auto-group]')) {
+    const n = d.querySelector('.device-name')?.textContent || ''; if (!names || names.includes(n)) d.open = true; } };
+
+  async function loadAutomatic() { await tab('automatic'); await click('#loadAutomatic', 700); }
+  async function queueDevices(names) {
+    for (const n of names) {
+      const dev = devices.find(d => d.name_by_user === n);
+      await click(`[data-auto-device="${dev.id}"]`, 150);
+    }
+  }
+
+  async function run() {
+    await sleep(600);
+    if (VIEW === 'automatic') {
+      await loadAutomatic();
+      await queueDevices(['Hallway Motion Sensor']);
+      const search = $('#automaticSearch');
+      if (search) { search.value = '0x00158d'; search.dispatchEvent(new Event('input', { bubbles: true })); search.blur(); }
+      await sleep(200);
+      openGroups(['Kitchen Climate Sensor', 'Kitchen Leak Sensor']);
+    } else if (VIEW === 'queue') {
+      await loadAutomatic();
+      await queueDevices(['Hallway Motion Sensor', 'Kitchen Leak Sensor', 'Living Room Lamp', 'Garage Door Relay', 'Front Door Lock']);
+      await tab('queue');
+      await click('#analyzeImpact', 900);
+    } else if (VIEW === 'devices') {
+      await loadAutomatic();
+      await queueDevices(['Kitchen Climate Sensor']);
+      await tab('devices');
+      const search = $('#searchInput');
+      if (search) { search.value = 'kitchen'; search.dispatchEvent(new Event('input', { bubbles: true })); }
+      await sleep(200);
+      card._expandedDevices.add('a1f0c3d2e4b5');
+      card._expandedDevices.add('c3d2e5f4a6b7');
+      card.render();
+      card.shadowRoot.activeElement && card.shadowRoot.activeElement.blur();
+    } else if (VIEW === 'log') {
+      await loadAutomatic();
+      await queueDevices(['Kitchen Climate Sensor', 'Living Room Lamp', 'Kitchen Leak Sensor', 'Front Door Lock']);
+      await tab('queue');
+      await click('#executeRenames', 300);
+      await click('#confirmRenameApply', 2500);
+      await tab('log');
+    }
+    await sleep(400);
+    document.title = 'READY';
+  }
+  run();
+  window.__card = card;
+})();
+</script>
+</body>
+</html>
