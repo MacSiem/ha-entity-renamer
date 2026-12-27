@@ -24,8 +24,9 @@ test('tab arrows and Home/End navigate with one selected tab and retain keyboard
   assert.equal(root.querySelectorAll('[role=tab][aria-selected=true]').length,1);
  }finally{f.card.remove();f.dom.window.close();}
 });
-function fixture(){
+function fixture(noAnimationFrame=false){
  const dom=new JSDOM('<body><button id="outside">Outside</button></body>',{runScripts:'outside-only',pretendToBeVisual:true,url:'http://synthetic.invalid/',virtualConsole:new VirtualConsole()});
+ if(noAnimationFrame) delete dom.window.requestAnimationFrame;
  const observers=[];
  dom.window.ResizeObserver=class{constructor(callback){this.callback=callback;this.targets=new Set();observers.push(this);}observe(target){this.targets.add(target);}disconnect(){this.targets.clear();}};
  dom.window.eval(readFileSync(SOURCE,'utf8'));
@@ -123,4 +124,14 @@ test('after repaint the active tab is brought into view using the fresh navigati
   assert.equal(card.shadowRoot.querySelector(NAV),nav);assert.ok(nav.scrollLeft>=160,'active tab must be visible after layout');
   proto.getBoundingClientRect=original;
  }finally{f.card.remove();f.dom.window.close();}
+});
+
+test('navigation remains usable when requestAnimationFrame is unavailable',()=>{
+ const f=fixture(true);try {
+  assert.equal(typeof f.dom.window.requestAnimationFrame,'undefined');
+  f.native().find(b=>b.getAttribute(ATTR)==='log').click();
+  assert.equal(f.card[STATE],'log');
+  assert.equal(f.native().find(b=>b.getAttribute(ATTR)==='log').getAttribute('aria-selected'),'true');
+  f.card.render();assert.equal(f.card[STATE],'log');
+ } finally {f.card.remove();f.dom.window.close();}
 });
