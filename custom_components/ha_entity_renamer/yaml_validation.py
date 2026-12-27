@@ -33,6 +33,11 @@ class YAMLValidationError(ValueError):
     """Sanitized preflight/activation failure, without config or secret values."""
 
 
+def _unsupported_native_helper_runtime(result, returncode, native_helpers):
+    """Only an explicit worker refusal identifies this unsupported scope."""
+    return returncode == 0 and bool(native_helpers) and result.get('status') == 'unsupported_runtime'
+
+
 @dataclass(frozen=True)
 class ValidationReceipt:
     config_root: str
@@ -700,6 +705,8 @@ async def _async_validate_proposed(hass, plan, scratch_parent, *, timeout=120, w
                 result = json.loads(stdout)
             except (ValueError, UnicodeError):
                 raise YAMLValidationError('native_checker_failed') from None
+            if _unsupported_native_helper_runtime(result, process.returncode, native_helpers):
+                raise YAMLValidationError('native_helpers_runtime_unsupported')
             if process.returncode or result.get('status') != 'valid':
                 from .yaml_validation_worker import checker_failure_note
                 error = YAMLValidationError('native_config_rejected')

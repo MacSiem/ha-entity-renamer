@@ -500,6 +500,9 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
                     dashboard_storage=dashboard_storage,
                     native_helpers=() if entry_change is None else ((entry_ref, entry_digest, entry_payload),))
         except ValueError as error:
+            from .yaml_validation import YAMLValidationError
+            if type(error) is YAMLValidationError and error.args == ('native_helpers_runtime_unsupported',):
+                raise Refused('template_entry_scope_unsupported') from None
             if error.args == ('template_state_affected_unsupported_family',):
                 raise Refused('template_state_server_affected_unsupported_family') from None
             raise

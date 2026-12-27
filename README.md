@@ -134,14 +134,18 @@ scan limitations. Custom or external consumers may not be discoverable, so
 check them separately. Tests cover multiple Home Assistant versions and
 instances with different data; they cannot guarantee every configuration.
 
+Renaming a UI Template sensor helper’s own ID can be refused, including for
+constant and source-referencing helpers, even on Core 2025.6.0 or 2026.10.4.
+
 Some plans are qualified only on older Core releases (2025.6.0 and 2026.10.x,
 for Integration helpers also 2026.11.0). On Core 2026.11.1, 2026.11.3 and
 2026.12.x, Review refuses them before any change:
 
 - changing a script's own ID (the script key), including Powercalc group and
   Integration helper own IDs;
-- renaming a UI Template helper, or a plan that changes a UI Template helper
-  together with YAML templates, automations or scripts;
+- renaming a UI Template helper, or renaming an entity referenced by a UI
+  Template helper when the plan must update that helper, including plans with
+  YAML templates, automations or scripts;
 - an Integration (Riemann sum) helper whose source entity is renamed;
 - on Core 2026.12.x, any plan that involves Powercalc entities.
 
