@@ -36,6 +36,22 @@ class PowercalcPopulation:
     counters: tuple[Counter, ...]
     entity_ids: tuple[str, ...]
     descriptors: tuple[tuple[str, str, str], ...]
+    unindexed_subtract_integrals: tuple[str, ...] = ()
+
+
+def _subtract_integral(row, entity, by_id):
+    """Classify only source-bound integral edges; reject unknown parents."""
+    edges = row.edges
+    _need(type(edges) is tuple and len(edges) == 1 and type(edges[0]) is tuple
+          and len(edges[0]) == 3 and edges[0][1:] == (row.entity_id, 1),
+          'integral_topology_unqualified')
+    parent = by_id.get(edges[0][0])
+    _need(parent is not None and parent.source_verified
+          and parent.relation_kind in ('profile_fixed', 'profile_linear', 'profile_lut', 'power_subtract')
+          and getattr(entity, '_source_entity', None) == parent.entity_id
+          and getattr(entity, '_sensor_source_id', None) == parent.entity_id,
+          'integral_topology_unqualified')
+    return parent.relation_kind == 'power_subtract'
 
 
 def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
@@ -71,6 +87,7 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
             entities[identity] = entity
     _need(set(entities) == set(by_id), 'native_population_unaccounted')
     counters = []
+    unindexed = []
     for identity, entity in sorted(entities.items()):
         row = by_id[identity]
         _need(row.runtime_identities and row.runtime_identities[0] == id(entity)
@@ -78,6 +95,8 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
               and entity.registry_entry.entity_id == identity and entity.registry_entry.platform == 'powercalc',
               'native_identity_changed')
         if row.relation_kind == 'energy_integral':
+            if _subtract_integral(row, entity, by_id):
+                unindexed.append(identity)
             _need(type(entity) is vendor.classes['VirtualEnergySensor']
                   and type(entity.extra_restore_state_data) is vendor.classes['VirtualEnergyExtraStoredData']
                   and type(entity._state) is Decimal and entity._state.is_finite()
@@ -116,7 +135,8 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
     _need(bool(counters) and len({row.registry_id for row in counters}) == len(counters)
           and len({row.target_id for row in counters}) == len(counters), 'counter_population_unqualified')
     return PowercalcPopulation(tuple(counters), tuple(sorted(entities)),
-        tuple(sorted((row.entity_id, row.registry_id, row.relation_kind) for row in rows)))
+        tuple(sorted((row.entity_id, row.registry_id, row.relation_kind) for row in rows)),
+        tuple(sorted(unindexed)))
 
 
 def removed_group_indexes(hass, captured, handoff, vendor, composition, direction):

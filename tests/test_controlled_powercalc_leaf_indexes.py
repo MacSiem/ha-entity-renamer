@@ -64,7 +64,7 @@ class LeafIndexesTests(unittest.TestCase):
         self.h.root = SimpleNamespace(mapping={'sensor.a': 'sensor.new_a'})
         self.h.direction = 'forward'
         self.h.original_entities = {'sensor.a': self.a, 'sensor.b': self.b}
-        self.h.population = SimpleNamespace(descriptors=[('sensor.a', 'a', 'profile_fixed'), ('sensor.b', 'b', 'profile_fixed')])
+        self.h.population = SimpleNamespace(descriptors=[('sensor.a', 'a', 'profile_fixed'), ('sensor.b', 'b', 'profile_fixed')], unindexed_subtract_integrals=())
         self.h.hass = SimpleNamespace(data={'powercalc': {'domain_entities': self.domain, 'entities': self.index}})
         self.registry = {}
         self.platform = SimpleNamespace(entities={})
@@ -121,3 +121,53 @@ class LeafIndexesTests(unittest.TestCase):
         before = list(self.bucket)
         with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes('forward')
         self.assertEqual(self.bucket, before)
+
+    def test_subtract_integral_zero_only_and_both_directions(self):
+        energy = VirtualEnergySensor('sensor.e', None, self.active)
+        self.h.original_entities['sensor.e'] = energy
+        self.h.population.descriptors.append(('sensor.e', 'e', 'energy_integral'))
+        self.h.population.unindexed_subtract_integrals = ('sensor.e',)
+        for direction in ('forward', 'rollback'):
+            self.h._capture_leaf_domain_indexes(direction)
+            self.bucket.append(energy)
+            with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes(direction)
+            self.bucket.pop()
+        self.h.population.unindexed_subtract_integrals = ()
+        with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes('forward')
+
+    def test_profile_missing_duplicate_and_forged_exception_refused(self):
+        self.bucket.remove(self.a)
+        with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes('forward')
+        self.bucket.extend([self.a, self.a])
+        with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes('rollback')
+        self.h.population.unindexed_subtract_integrals = ('sensor.a',)
+        with self.assertRaises(Refused): self.h._capture_leaf_domain_indexes('forward')
+
+
+class IntegralTopologyTests(unittest.TestCase):
+    def test_only_verified_subtract_is_unindexed(self):
+        path = source.parent / 'controlled_powercalc_population.py'
+        tree = ast.parse(path.read_text())
+        method = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_subtract_integral')
+        namespace = {'_need': need}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[])), str(path), 'exec'), namespace)
+        classify = namespace['_subtract_integral']
+        row = SimpleNamespace(entity_id='sensor.energy', edges=(('sensor.parent', 'sensor.energy', 1),))
+        entity = SimpleNamespace(_source_entity='sensor.parent', _sensor_source_id='sensor.parent')
+        parent = SimpleNamespace(entity_id='sensor.parent', source_verified=True, relation_kind='power_subtract')
+        self.assertTrue(classify(row, entity, {'sensor.parent': parent}))
+        for kind in ('profile_fixed', 'profile_linear', 'profile_lut'):
+            parent.relation_kind = kind
+            self.assertFalse(classify(row, entity, {'sensor.parent': parent}))
+        for kind in ('power_sum', 'unknown'):
+            parent.relation_kind = kind
+            with self.assertRaises(Refused): classify(row, entity, {'sensor.parent': parent})
+        parent.relation_kind = 'power_subtract'
+        parent.source_verified = False
+        with self.assertRaises(Refused): classify(row, entity, {'sensor.parent': parent})
+        parent.source_verified = True
+        entity._source_entity = 'sensor.foreign'
+        with self.assertRaises(Refused): classify(row, entity, {'sensor.parent': parent})
+        entity._source_entity = 'sensor.parent'
+        row.edges = (('sensor.parent', 'sensor.energy', 1), ('sensor.other', 'sensor.energy', 1))
+        with self.assertRaises(Refused): classify(row, entity, {'sensor.parent': parent})

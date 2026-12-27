@@ -821,7 +821,11 @@ class ControlledPowercalcHandoff:
                 # population member. Preserve it unless the ID is moved.
                 if obj is leaf or leaf.entity_id in selected:
                     captured.append((key, bucket, obj))
-        _need(all(sum(obj is leaf for _, _, obj in captured) == 1 for leaf in leaves.values())
+        unindexed = set(self.population.unindexed_subtract_integrals)
+        _need(unindexed <= {old for old, _, kind in self.population.descriptors
+                            if kind == 'energy_integral'}, 'leaf_domain_index_topology')
+        _need(all(sum(obj is leaf for _, _, obj in captured) == (0 if old in unindexed else 1)
+                  for old, leaf in leaves.items())
               and len({id(obj) for _, _, obj in captured}) == len(captured), 'leaf_domain_index_scope')
         self.leaf_domain_indexes = domain, tuple(captured)
 
