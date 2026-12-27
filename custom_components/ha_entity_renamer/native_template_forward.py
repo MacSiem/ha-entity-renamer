@@ -368,7 +368,7 @@ class NativeTemplateForward:
                                                                   (obj.entry,), guard=runtime_scope)
             scope()
             from .yaml_plan import plan_yaml
-            from .yaml_validation import async_validate_proposed_with_sources
+            from .yaml_validation import YAMLValidationError, async_validate_proposed_with_sources
             root = Path(hass.config.config_dir).resolve()
             yaml = await _drained(hass.async_add_executor_job, lambda: plan_yaml(root, obj.mapping))
             scope()
@@ -394,8 +394,13 @@ class NativeTemplateForward:
                 scope()
                 if suffix == 'options':
                     requests.append((ref, obj.digests[ref], payload))
-            obj.receipt, obj.evidence = await async_validate_proposed_with_sources(
-                hass, yaml, root.parent, native_helpers=tuple(requests))
+            try:
+                obj.receipt, obj.evidence = await async_validate_proposed_with_sources(
+                    hass, yaml, root.parent, native_helpers=tuple(requests))
+            except YAMLValidationError as error:
+                if error.args == ('native_helpers_runtime_unsupported',):
+                    raise Refused('template_forward_scope_unsupported') from None
+                raise
             scope()
             _need(obj.receipt.ready_for_apply, 'validation_required')
             # Unchanged automation/script sources require the SAME ORIGINAL

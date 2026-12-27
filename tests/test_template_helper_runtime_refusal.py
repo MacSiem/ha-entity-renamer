@@ -20,4 +20,8 @@ class HelperRuntimeRefusal(unittest.TestCase):
         server = (ROOT / 'native_template_state_server.py').read_text()
         self.assertIn("type(error) is YAMLValidationError and error.args == ('native_helpers_runtime_unsupported',)", server)
         self.assertIn("raise Refused('template_entry_scope_unsupported')", server)
+        forward = (ROOT / 'native_template_forward.py').read_text()
+        self.assertIn("except YAMLValidationError as error:", forward)
+        self.assertIn("if error.args == ('native_helpers_runtime_unsupported',):", forward)
+        self.assertIn("raise Refused('template_forward_scope_unsupported')", forward)
 if __name__ == '__main__': unittest.main()
