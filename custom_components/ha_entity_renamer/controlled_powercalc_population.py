@@ -54,7 +54,43 @@ def _subtract_integral(row, entity, by_id):
     return parent.relation_kind == 'power_subtract'
 
 
-def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
+_ORIGINAL_DISK = object()
+
+
+async def qualify_inverse_population(hass, bound, mapping, previous, *, aliases, chain, guard):
+    """Qualify against the current pinned PSS, tied to the accepted journal state."""
+    from .native_input_baseline import _drained
+    from .powercalc_previous_state_original import _PinnedPSS, _disk_shape
+    _need(type(aliases) is dict and type(aliases.get('pss_owned')) is dict
+          and type(aliases.get('restore_owned')) is dict, 'inverse_evidence_required')
+    state = chain.reconstruct_inputs()
+    pin = _PinnedPSS(chain.original_receipt, input_state=state)
+    try:
+        guard()
+        raw, _ = await _drained(hass.async_add_executor_job, pin.capture)
+        guard()
+        _need(pin.root_sig[:3] == previous.root_identity
+              and pin.storage_sig[:3] == previous.storage_identity, 'inverse_store_root_changed')
+        _disk_shape(raw)
+        result = qualify_population(hass, bound, mapping, previous, inverse_aliases=aliases,
+                                    _current_disk=raw)
+        await _drained(hass.async_add_executor_job, pin.verify)
+        guard()
+        _need(state.same_evidence(chain.reconstruct_inputs()), 'inverse_evidence_changed')
+        return result
+    finally:
+        pin.close()
+
+
+def _check_pss_target(target, disk, memory, allowed):
+    from .native_registry_receipts import _exact_json_equal, _freeze_json
+    for actual in (disk, memory):
+        if target in actual:
+            _need(target in allowed and _exact_json_equal(actual[target], _freeze_json(allowed[target])),
+                  'pss_target_occupied')
+
+
+def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None, _current_disk=_ORIGINAL_DISK):
     """Recognize every running vendor entity before any write or unload."""
     from homeassistant.core import HomeAssistant
     from homeassistant.config_entries import ConfigEntryState
@@ -74,7 +110,9 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
           'unloaded_enabled_entry_unsupported')
     restore = hass.data.get(DATA_RESTORE_STATE)
     _need(type(restore) is RestoreStateData and restore.hass is hass, 'restore_store_unavailable')
-    pss_disk = {} if previous.disk_raw is None else _loads(previous.disk_raw)['data']
+    _need(inverse_aliases is None or _current_disk is not _ORIGINAL_DISK, 'inverse_evidence_required')
+    raw = previous.disk_raw if _current_disk is _ORIGINAL_DISK else _current_disk
+    pss_disk = {} if raw is None else _loads(raw)['data']
     rows = bound.rows
     _need(type(rows) is tuple and bool(rows) and all(row.source_verified for row in rows),
           'unverified_graph')
@@ -127,9 +165,11 @@ def qualify_population(hass, bound, mapping, previous, *, inverse_aliases=None):
                 _need((target not in restore.last_states or target in allowed_restore)
                       and target not in restore.entities, 'restore_target_occupied')
             if kind == 'group':
-                _need((target not in pss_disk or target in allowed_pss)
-                      and (target not in entity._prev_state_store.states or target in allowed_pss),
-                      'pss_target_occupied')
+                memory = entity._prev_state_store.states
+                if target in memory and target in allowed_pss:
+                    from .powercalc_pss_handoff import _snapshot
+                    memory = _snapshot(entity._prev_state_store)
+                _check_pss_target(target, pss_disk, memory, allowed_pss)
         counters.append(Counter(identity, row.registry_id, entity.registry_entry.config_entry_id,
                                 target, kind, entity))
     _need(bool(counters) and len({row.registry_id for row in counters}) == len(counters)

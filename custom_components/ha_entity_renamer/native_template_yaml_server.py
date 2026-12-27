@@ -1058,7 +1058,7 @@ class NativeTemplateYAMLServer:
                 from .native_powercalc_accepted_consumers import async_observe_accepted_powercalc_consumers
                 from .powercalc_runtime_observer import capture_powercalc_runtime
                 from .powercalc_source_binding import PowercalcSourceBindings
-                from .controlled_powercalc_population import qualify_population
+                from .controlled_powercalc_population import qualify_population, qualify_inverse_population
                 from .native_registry_receipts import _event_id
                 capture = capture_powercalc_runtime(hass, guard=obj._scope)
                 accepted = await async_observe_accepted_powercalc_consumers(
@@ -1074,8 +1074,13 @@ class NativeTemplateYAMLServer:
                     _need(saved is not None, 'powercalc_forward_handoff_missing')
                     aliases = validate_handoff(readonly, [alias_key, saved['digest']], 'forward')
                 reverse_mapping = {} if restored else {new: old for old, new in obj.mapping.items()}
-                obj.powercalc_population = qualify_population(hass, bound, reverse_mapping,
-                    obj.composition.previous, inverse_aliases=aliases)
+                if restored:
+                    obj.powercalc_population = qualify_population(hass, bound, reverse_mapping,
+                        obj.composition.previous)
+                else:
+                    obj.powercalc_population = await qualify_inverse_population(
+                        hass, bound, reverse_mapping, obj.composition.previous,
+                        aliases=aliases, chain=readonly, guard=obj._scope)
                 expected = (obj.composition.population if restored else tuple(sorted(
                     (obj.mapping.get(name, name), uid, kind) for name, uid, kind in obj.composition.population)))
                 _need(obj.powercalc_population.descriptors == expected, 'powercalc_population_changed')
