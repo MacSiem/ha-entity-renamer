@@ -16,26 +16,15 @@ Bulk-rename Home Assistant devices and entities — `entity_id`, friendly names,
 or a whole device's entities at once by prefix — with an impact preview for
 references visible through Home Assistant's APIs.
 
-> **Unreleased 5.0.0 candidate:** This branch describes development after public
-> 4.6.1. The candidate packages its backend and full card as one integration.
-> The root JavaScript remains a compatibility card for existing Dashboard
-> installations; it does not install or activate the integration. Installation
-> and migration instructions describe a candidate, not a release announcement. The
-> confirmed HACS entry switch applies to the separate HACS installation; it does
-> not automatically uninstall the existing card.
+Entity Renamer 5.0.0 packages the backend and full card as one integration.
+The root JavaScript is a compatibility card for existing Dashboard installations;
+it does not install or activate the integration. The 4.6.2 bridge preserves the
+legacy Dashboard workflow. A switch of a separate HACS installation does not
+automatically uninstall the existing card.
 
 [![Version](https://img.shields.io/github/v/release/MacSiem/ha-entity-renamer)](https://github.com/MacSiem/ha-entity-renamer/releases) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-## Public release 4.6.1
-
-The published 4.6.1 dashboard plugin browses the registries, queues entity and
-device renames and writes confirmed changes through Home Assistant's registry
-APIs. Its dependency options are disabled and marked **Coming soon**; it does
-not automatically rewrite YAML or dashboard references and does not include a
-companion integration. Review and update affected references separately.
-The installation steps below are for this public release.
-
-## Candidate version boundaries
+## Version boundaries
 
 The HACS minimum of 2025.6.0 is a coarse installation filter, not a claim
 that all later Home Assistant versions support the migration backend. Native
@@ -44,7 +33,7 @@ the exact operation and its dependencies. In particular, a read-only result on
 2025.6 is not evidence of migration support. Intermediate versions and beta builds are not covered unless identified below.
 Some read-only functions may remain available; unverified paths refuse or
 report incomplete data rather than granting migration authority. See the
-[candidate migration guide](MIGRATION.md).
+[migration guide](MIGRATION.md).
 
 ### Tested versions and scope
 
@@ -55,7 +44,7 @@ the listed Home Assistant version and dependency configuration.
 |---|---|
 | Core 2026.11.1 | A reviewed rename and a separately reviewed inverse preserved the source and consumer history. A dependent automation stayed quiet during the changes and reacted once to a new source reading in each direction. A change to the selected device after review caused Apply to refuse the operation. A separate mixed test with HomeKit, Utility Meter and Powercalc 1.27.0 preserved earlier and newly recorded history through a reviewed rename and a fresh inverse. |
 | Core 2026.12.0 to 2026.12.3 | The native tests that qualify 2026.11.1 ran on 2026.12.0 and 2026.12.3, including a reviewed rename of a device entity that no YAML configuration uses and its inverse. Every Core file the native checks rely on was reviewed against 2026.11.1 (2026.12.0) and 2026.12.0 (2026.12.3). In 2026.12.1 and 2026.12.2 these files are identical to 2026.12.0; targeted native tests ran on 2026.12.2. Changes that involve Powercalc entities are refused on 2026.12: Powercalc 1.27.0 does not load on Core 2026.12, and Powercalc 1.27.1 has not been qualified with this profile. Unrelated renames with Powercalc installed were last tested on 2026.12.0b3 with Powercalc 1.27.1. |
-| Core 2025.6.0, 2026.10.2 and 2026.10.4 (candidate 5.0.0) | On a fresh installation, a reviewed rename of a device entity and the separately reviewed inverse completed, with the registry read back after each step. |
+| Core 2025.6.0, 2026.10.2 and 2026.10.4 (5.0.0) | On a fresh installation, a reviewed rename of a device entity and the separately reviewed inverse completed, with the registry read back after each step. |
 | Core 2026.11.3 | Uses the 2026.11.1 profile. Of the Core files the native checks rely on, only one log message differs from 2026.11.1. Targeted native tests ran on 2026.11.3. |
 | Other releases newer than 2025.6.0 (not tested) | Use the closest older profile. Home Assistant shows a Repairs warning that this version was not tested and behaviour is unconfirmed; the card and the confirmation before Apply show the same notice. Renaming an entity that no YAML configuration uses is refused on such a release. |
 | Core 2024.7.0 and 2025.1.4 (below the minimum) | The card loads and shows current names. Every rename is refused before any change, and Repairs reports the version as unsupported. |
@@ -63,13 +52,13 @@ the listed Home Assistant version and dependency configuration.
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
 | Core 2026.10.4 | Targeted admission without these three integrations was tested; their coexistence was not tested on this version. |
 | Core 2026.10.4 and 2026.11.1 | Targeted Energy cost continuity checks included transiently unavailable metadata. These checks do not establish the full mixed-flow result on 2026.10.4. |
-| Core 2026.11.0 | Historical scoped native testing and source equivalence are available; no exact latest-candidate pass is claimed. |
+| Core 2026.11.0 | Historical scoped native testing and source equivalence are available; no exact latest-version pass is claimed. |
 | Core 2025.6.0 | Read-only behavior and refusal of an active card were checked. Dependency migration on this version was not tested or established. |
 | Powercalc 1.26.1 | No passing test is claimed for this exact version. It is unsupported on Core 2025.6. |
-| HACS 2.0.5; Renamer 4.6.1, transition 4.6.2 and candidate 5.0.0 | An earlier candidate was installed and migrated through a controlled HACS feed. |
+| HACS 2.0.5; Renamer 4.6.1, transition 4.6.2 and 5.0.0 | An earlier package was installed and migrated through a controlled HACS feed. |
 | button-card 7.0.1; Bubble Card version unknown | Historical rendering included the actual button-card file and a card UI test. The Bubble Card version was not established; no general custom-card compatibility is claimed. |
 
-## How the unreleased candidate works
+## How 5.0.0 works
 
 1. **Devices and entities from the registries.** On load, the card fetches
    every device (`config/device_registry/list`) and entity
@@ -95,7 +84,7 @@ the listed Home Assistant version and dependency configuration.
    Lovelace dashboard (`lovelace/dashboards/list` + `lovelace/config`) for raw
    references where those resources are readable. You may still need to check
    YAML, templates and other references manually.
-4. **Review the server plan.** In this candidate, **Apply Changes** opens a
+4. **Review the server plan.** In 5.0.0, **Apply Changes** opens a
    confirmation from which **Prepare review** creates a server-owned review of
    the selected registry changes and recognized dependencies. Review every listed change, coverage limitation
    and conflict. Preparing and previewing do not apply the plan.
@@ -120,7 +109,7 @@ the listed Home Assistant version and dependency configuration.
    swapped; it is a separate operation. Check its dependencies and result.
    An uncertain state may require recovery from your full backup.
 
-## Scope and limitations of the candidate
+## Scope and limitations
 
 The reviewed flow covers selected entity/device registry changes and recognized
 references, including qualified Template, Automation, Script, dashboard,
@@ -155,7 +144,7 @@ if that automation does not reference the renamed entities. Wait for the timer
 to finish, then prepare a new review. The refused review does not reload the
 automation or cancel the pending timer in the tested case.
 
-For an admitted plan the candidate checks the affected Recorder history and statistics,
+For an admitted plan the integration checks the affected Recorder history and statistics,
 identity and values. Historical coverage is limited to the tested scopes; verify
 the result for your own data. This is not a
 claim that every possible setup or interrupted operation can be restored.
@@ -166,7 +155,7 @@ Renamer stops an affected plan before applying it. Keep the current IDs and
 check the source of each affected sensor in Settings → Devices & services → Powercalc.
 
 For Powercalc 1.26.1, Home Assistant 2025.6 is unsupported; Powercalc itself
-requires 2026.4 or newer. Other candidate components have their own supported
+requires 2026.4 or newer. Other integration components have their own supported
 version checks. With native precision 2, ordinary Powercalc reload may round
 its displayed/restored value; do not assume lossless precision beyond native
 behavior. Keep the full backup and verify the actual result.
@@ -179,7 +168,7 @@ behavior. Keep the full backup and verify the actual result.
 
 ## Screenshots
 
-The following images show the **unreleased 5.0.0 candidate** running in a
+The following images show the **5.0.0 card** running in a
 synthetic Home Assistant instance. The backup warning appears after a server
 review and before an admitted write; the test instance contains only synthetic
 data. These images are not from the public 4.6.1 plugin.
@@ -189,7 +178,7 @@ data. These images are not from the public 4.6.1 plugin.
 | ![Candidate Entity Renamer card in a synthetic Home Assistant instance](docs/screenshots/candidate-card-light.png) | ![Candidate backup and reload warning in English](docs/screenshots/candidate-backup-en.png) | ![Candidate backup and reload warning in Polish](docs/screenshots/candidate-backup-pl.png) |
 
 The historical 4.5.0 queue images below show the earlier public frontend; they
-do not show the candidate's server review or recovery screens.
+do not show the 5.0.0 server review or recovery screens.
 
 | Light | Dark |
 |---|---|
@@ -198,30 +187,14 @@ do not show the candidate's server review or recovery screens.
 *Three synthetic area-prefix proposals in the queue before confirmation or any
 registry write. Dark mode follows your Home Assistant theme.*
 
-## Installation of public 4.6.1
+## Installation and migration
 
-The following instructions describe the released frontend. For the unreleased
-one-package 5.0.0 candidate, including fresh installation and the planned
-4.6.1 → 4.6.2 bridge → 5.0.0 migration path, see the
-[draft migration guide](MIGRATION.md). The 5.0.0 release is not yet published.
-
-**Prepare HACS** in the migration guide applies to the separate HACS 2.0.5
-installation. Home Assistant's built-in Marketplace can automatically take over
-an older HACS installation. On Core 2026.12.0b3, the 4.6.2 bridge was tested
-through an update and rollback. If you use the built-in Marketplace, stay on
-the bridge until the Integration category is publicly available and its
-migration instructions have been verified.
-
-Requires **Home Assistant 2025.6 or newer** for the automatic ID preview.
-
-1. Open HACS and search for **Entity Renamer** in the **Dashboard** category.
-2. Download the latest release and reload your browser.
-3. Open your dashboard, choose **Edit dashboard → Add card → By card**, and search for **Entity Renamer**.
-4. Select the card, review its live preview and choose **Save**. No YAML or entity selection is required.
-
-If the repository is unavailable in your HACS catalogue, add
-`https://github.com/MacSiem/ha-entity-renamer` as a custom repository in
-category **Dashboard** (Lovelace plugin).
+For a fresh installation and the 4.6.1 → 4.6.2 bridge → 5.0.0
+migration path, follow the [migration guide](MIGRATION.md). It covers backups,
+resource checks and the separate HACS 2.0.5 entry switch. Check availability
+before downloading: an Integration category listing is not guaranteed. Home
+Assistant's built-in Marketplace may take over an older HACS installation; in
+that case stay on the bridge until the applicable migration path is verified.
 
 ## Quick start
 
@@ -284,9 +257,9 @@ Preparing a review can store preparation data on Home Assistant; it does not
 apply the selected rename.
 
 **Will this update my automations and dashboards automatically?**
-The unreleased candidate can update admitted references in the reviewed plan.
+Version 5.0.0 can update admitted references in the reviewed plan.
 It does not claim to discover or update every external or custom reference.
-The public 4.6.1 release does not automatically migrate dependencies.
+The historical 4.6.1 release does not automatically migrate dependencies.
 
 **Do I need to restart Home Assistant after a rename?**
 A plan may require an integration reload. A reload can interrupt running
@@ -303,7 +276,7 @@ keeps running and fires as usual.
 A routine Core restart is not implied by every rename.
 
 **Does this send data anywhere?**
-The card communicates with your Home Assistant instance, and the candidate
+The card communicates with your Home Assistant instance, and the integration
 backend reads registries, configuration and relevant Recorder data to prepare and inspect
 a plan. An administrator-confirmed admitted operation can write the reviewed local
 changes and a local journal; browser history and preferences remain in that browser. The
@@ -330,7 +303,7 @@ MIT, see [LICENSE](LICENSE).
 ## Privacy and data
 
 The card reads entity and device registries and available references. The
-candidate backend also reads relevant local configuration, registry, dependency,
+integration backend also reads relevant local configuration, registry, dependency,
 state and history data to prepare and verify a plan; an admitted operation can
 write affected registries and configuration. It keeps server-side preparations,
 operation journals and receipts in Home Assistant storage for verification and

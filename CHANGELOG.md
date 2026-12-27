@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0.0 — unreleased candidate
+## 5.0.0 (2026-12-28)
 
 - Support Home Assistant releases newer than the last tested one. Such a
   release uses the closest older tested profile and is marked untested: a
@@ -79,8 +79,8 @@
   migration recovery and inspect that earlier rename first. No entity, file
   or automation is changed. Renames of other entities are not affected.
 - Prepare an administrator-reviewed, server-owned plan for recognized registry
-  and dependency changes. The full card and backend are packaged as one integration; the public
-  4.6.1 Dashboard plugin remains the released baseline. The compatibility card
+  and dependency changes. The full card and backend are packaged as one integration.
+  The historical 4.6.1 Dashboard plugin and 4.6.2 bridge retain the legacy workflow. The compatibility card
   offers an administrator-confirmed entry switch for separate HACS 2.0.5
   installations, without uninstalling the existing card. The built-in
   Marketplace can automatically take over older HACS installations; on Core
