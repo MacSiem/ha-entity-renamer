@@ -456,7 +456,6 @@ class NativeTemplateForward:
                 from .native_input_baseline import NativeInputWritePending
                 from .native_discovery_inputs import DiscoveryNativeWritePending
                 if review_id is not None and isinstance(error, (NativeInputWritePending, DiscoveryNativeWritePending)):
-                    from .transaction import Refused
                     if _review_retry:
                         raise Refused('review_native_settle_repeated') from None
                     from . import _retry_pending_review
