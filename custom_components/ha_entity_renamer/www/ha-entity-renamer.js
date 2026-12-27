@@ -1275,6 +1275,10 @@ function _bindFamilyNavigation(card, restoreFocus=null) {
     }
   }
   applyWidth(card._familyNavWidth||900);
+  // Recheck the new navigation after layout: repainting the body can reset its scroll.
+  requestAnimationFrame(()=>{
+    if(card.isConnected && root.querySelector(FAMILY_NAV)===nav) applyWidth(card._familyNavWidth||900);
+  });
   // Without ResizeObserver keep the initially measured navigation usable.
   if(restoreFocus) {
     const button=buttons.find(item=>item.getAttribute(FAMILY_ATTR)===restoreFocus.tab)||selected;

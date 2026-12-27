@@ -112,3 +112,15 @@ test('device headers support Enter and Space through original expand/select beha
   header().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));assert.equal(f.card._selectedDevice,null);assert.equal(header().getAttribute('aria-expanded'),'false');assert.equal(f.card.shadowRoot.activeElement,header());assert.equal(f.calls.length,0);
  }finally{f.card.remove();f.dom.window.close()}
 });
+
+test('after repaint the active tab is brought into view using the fresh navigation layout',async()=>{
+ const f=fixture();try{
+  const card=f.card,win=f.dom.window,proto=win.HTMLElement.prototype,original=proto.getBoundingClientRect;
+  proto.getBoundingClientRect=function(){if(this.matches?.('.tabs'))return {left:0,right:300,width:300};if(this.matches?.('[data-tab="log"]')){let x=380-(this.parentElement.scrollLeft||0);return {left:x,right:x+80,width:80}};return original.call(this)};
+  f.native().find(b=>b.getAttribute(ATTR)==='log').click();
+  const nav=card.shadowRoot.querySelector(NAV);nav.scrollLeft=0; // layout resets the new element after the synchronous pass
+  await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+  assert.equal(card.shadowRoot.querySelector(NAV),nav);assert.ok(nav.scrollLeft>=160,'active tab must be visible after layout');
+  proto.getBoundingClientRect=original;
+ }finally{f.card.remove();f.dom.window.close();}
+});
