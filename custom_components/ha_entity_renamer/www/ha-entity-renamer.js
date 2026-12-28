@@ -1561,7 +1561,7 @@ class HAEntityRenamer extends HTMLElement {
         m.lifecycleEntry.inspectionInterrupted = true;
       this._migration = m.attempted ? {owner: m.owner, operation_id: m.operation_id,
         fingerprint: m.fingerprint, review: m.review, identities: m.identities, attempted: true,
-        recoveredIdentity: m.recoveredIdentity, restoreAttempted: m.restoreAttempted, restoreRevoked: true,
+        recoveredIdentity: m.recoveredIdentity, limited: m.limited, restoreAttempted: m.restoreAttempted, restoreRevoked: true,
         lifecycleEntry: m.lifecycleEntry,
         inspectionIssue: (m.inspecting || m.lifecycleEntry?.inspectionInterrupted) ? 'interrupted' : m.inspectionIssue,
         stage: 'unknown', invalidated: true, busy: false} : null;
@@ -3264,8 +3264,8 @@ class HAEntityRenamer extends HTMLElement {
       `Home Assistant ${version} is older than the minimum supported version (${tested ? tested.split(', ')[0] : '2025.6.0'}). Native renames are refused.`,
       `Home Assistant ${version} jest starszy niż minimalna obsługiwana wersja (${tested ? tested.split(', ')[0] : '2025.6.0'}). Natywne zmiany nazw są odrzucane.`);
     return this._migrationText(
-      `Integration not tested on Home Assistant ${version}; behaviour is unconfirmed. Tested versions: ${tested}. Changes are checked against the stored data formats and refused before any effect when those formats differ.`,
-      `Integracja nie była testowana na Home Assistant ${version}; działanie jest niepotwierdzone. Testowane wersje: ${tested}. Zmiany są sprawdzane względem formatu zapisanych danych i odrzucane przed jakimkolwiek skutkiem, gdy format się różni.`);
+      `Integration not tested on Home Assistant ${version}; behaviour is unconfirmed. Tested versions: ${tested}. A confirmed registry-only change is available; dependencies are not rewritten.`,
+      `Integracja nie była testowana na Home Assistant ${version}; działanie jest niepotwierdzone. Testowane wersje: ${tested}. Dostępna jest potwierdzona zmiana w samym rejestrze; zależności nie są przepisywane.`);
   }
 
   _renderCoreNotice() {
@@ -3314,13 +3314,21 @@ class HAEntityRenamer extends HTMLElement {
     const epoch = this._authorityEpoch, session = this._readSession(), hass = this._hass;
     const inventory = {busy: true}; this._recoveryInventory = inventory; this.render();
     try {
-      const result = await this._migrationRequest(hass, {type: 'ha_entity_renamer/status'});
+      const [ordinary, limited] = await Promise.allSettled([
+        this._migrationRequest(hass, {type: 'ha_entity_renamer/status'}),
+        this._migrationRequest(hass, {type: 'ha_entity_renamer/unqualified/status'})]);
       if (this._recoveryInventory !== inventory || this._migration || epoch !== this._authorityEpoch
           || !this._sameReadSession(session, this._readSession()) || !this._renameAuthorityAvailable()) return;
-      if (!Array.isArray(result?.operations)) throw new Error('invalid_inventory');
-      inventory.entries = result.operations.filter(row => row
-        && /^[A-Za-z0-9_-]{1,80}$/.test(row.operation_id || '')
-        && /^[0-9a-f]{64}$/.test(row.fingerprint || '') && typeof row.status === 'string');
+      const valid = row => row && /^[A-Za-z0-9_-]{1,80}$/.test(row.operation_id || '')
+        && /^[0-9a-f]{64}$/.test(row.fingerprint || '');
+      const regular = ordinary.status === 'fulfilled' && Array.isArray(ordinary.value?.operations)
+        ? ordinary.value.operations.filter(row => valid(row) && typeof row.status === 'string') : [];
+      const partial = limited.status === 'fulfilled' && Array.isArray(limited.value?.operations)
+        ? limited.value.operations.filter(row => valid(row) && /^limited-[0-9a-f]{32}$/.test(row.operation_id)
+          && ['applied', 'awaiting_restart_verification', 'unknown'].includes(row.state))
+          .map(row => ({operation_id: row.operation_id, fingerprint: row.fingerprint, status: row.state, limited: true})) : [];
+      if (ordinary.status !== 'fulfilled' && limited.status !== 'fulfilled') throw new Error('invalid_inventory');
+      inventory.entries = [...regular, ...partial];
     } catch (_) { if (this._recoveryInventory === inventory) inventory.failed = true; }
     finally {
       if (this._recoveryInventory === inventory && epoch === this._authorityEpoch) {
@@ -3332,6 +3340,13 @@ class HAEntityRenamer extends HTMLElement {
   _selectMigrationRecovery(index) {
     const row = this._recoveryInventory?.entries?.[index];
     if (!row || this._migration || !this._renameAuthorityAvailable()) return;
+    if (row.limited) {
+      this._confirmation = null; this._confirmDialogOpen = false;
+      this._migration = {owner: this._hass.user.id, operation_id: row.operation_id, fingerprint: row.fingerprint,
+        attempted: true, recoveredIdentity: true, limited: true, stage: 'unknown', busy: false,
+        epoch: this._authorityEpoch, session: this._readSession()};
+      this._recoveryInventory = null; this.render(); void this._inspectLimitedMigration(); return;
+    }
     this._confirmation = null; this._confirmDialogOpen = false; this._entityEditor = null;
     this._migration = {owner: this._hass.user.id, operation_id: row.operation_id,
       fingerprint: row.fingerprint, attempted: true, recoveredIdentity: true,
@@ -3406,6 +3421,17 @@ class HAEntityRenamer extends HTMLElement {
         && Object.keys(change.fields).length > 0 && Object.entries(change.fields).every(([key, field]) =>
           (change.device_id ? ['name_by_user'] : ['entity_id', 'name']).includes(key)
           && field && ['before', 'after'].every(side => field[side] === null || typeof field[side] === 'string'));
+    if (result?.mode === 'unqualified_registry') {
+      const coverage = result.dependencies?.coverage;
+      return /^limited-[0-9a-f]{32}$/.test(result.operation_id || '')
+        && /^[0-9a-f]{64}$/.test(result.fingerprint || '') && result.apply_available === true
+        && result.confirmation_required === true && Array.isArray(result.changes) && result.changes.length > 0
+        && result.changes.every(validChange) && Array.isArray(coverage) && coverage.length === 4
+        && new Set(coverage.map(row => row?.source)).size === 4
+        && coverage.every(row => ['yaml', 'powercalc', 'energy', 'recorder'].includes(row?.source)
+          && row.status === 'NOT_PERFORMED' && row.reason === 'unqualified_core_dependency_rewrite_skipped'
+          && Array.isArray(row.blockers) && row.blockers.length === 0);
+    }
     return !(!result || !/^[A-Za-z0-9_-]{1,80}$/.test(result.operation_id || '')
         || !/^[0-9a-f]{64}$/.test(result.fingerprint || '')
         || !Array.isArray(result.changes) || !result.changes.length || !result.changes.every(validChange)
@@ -3493,7 +3519,9 @@ class HAEntityRenamer extends HTMLElement {
         }
       }
       // Full detached public projection; never construct or send a client Plan.
-      m.review = JSON.parse(JSON.stringify({changes: result.changes, dependencies: result.dependencies}));
+      m.limited = result.mode === 'unqualified_registry';
+      const dependencies = m.limited ? {...result.dependencies, domains: [], files: [], yaml_file_count: 0, template_consumer_count: 0} : result.dependencies;
+      m.review = JSON.parse(JSON.stringify({changes: result.changes, dependencies}));
       m.identities = m.review.changes.map(change => change.device_id ? change.device_id
         : this._sourceIdentity(this._entities.find(row => row.entity_id === change.entity_id)));
       m.operation_id = result.operation_id; m.fingerprint = result.fingerprint;
@@ -3536,10 +3564,10 @@ class HAEntityRenamer extends HTMLElement {
     this._confirmation = null; this._confirmDialogOpen = false;
     const hass = this._hass;
     this.render();
-    void this._refreshMigrationProgress(m, hass);
+    if (!m.limited) void this._refreshMigrationProgress(m, hass);
     try {
       const result = await this._migrationRequest(hass, {type: 'ha_entity_renamer/apply',
-        operation_id: m.operation_id, fingerprint: m.fingerprint});
+        operation_id: m.operation_id, fingerprint: m.fingerprint, ...(m.limited ? {confirm_unqualified: true} : {})});
       if (!this._migrationCurrent(m)) return;
       if (result?.operation_id === m.operation_id && result?.fingerprint === m.fingerprint) m.applyState = result.state;
     } catch (error) {
@@ -3548,8 +3576,71 @@ class HAEntityRenamer extends HTMLElement {
     } finally {
       this._endRecoveryRead(lifecycleRead);
       m.applying = false; clearTimeout(m.pollTimer);
-      if (this._migrationCurrent(m)) { m.stage = 'unknown'; m.busy = false; await this._inspectMigration(); }
+      if (this._migrationCurrent(m)) { m.stage = 'unknown'; m.busy = false; if (m.limited) await this._inspectLimitedMigration(); else await this._inspectMigration(); }
     }
+  }
+
+  async _inspectLimitedMigration() {
+    const m = this._migration;
+    if (!m?.limited || !m.attempted || m.busy || m.owner !== this._hass?.user?.id || !this._renameAuthorityAvailable()) return;
+    m.epoch = this._authorityEpoch; m.session = this._readSession(); m.invalidated = false;
+    m.busy = true; m.limitedRow = null; this.render();
+    try {
+      const status = await this._migrationRequest(this._hass, {type: 'ha_entity_renamer/unqualified/status'});
+      if (!this._migrationCurrent(m)) return;
+      const matches = Array.isArray(status?.operations) ? status.operations.filter(row => row?.operation_id === m.operation_id
+        && row.fingerprint === m.fingerprint) : [];
+      const row = matches.length === 1 ? matches[0] : null;
+      const candidate = row && {operation_id: row.operation_id, fingerprint: row.fingerprint, mode: 'unqualified_registry',
+        apply_available: true, confirmation_required: true, changes: row.changes, dependencies: row.dependencies};
+      if (!row || !['applied', 'awaiting_restart_verification', 'unknown'].includes(row.state)
+          || typeof row.reverse_available !== 'boolean' || !this._validMigrationReview(candidate)) throw new Error('invalid_status');
+      m.review = JSON.parse(JSON.stringify({changes: row.changes, dependencies: {...row.dependencies,
+        domains: [], files: [], yaml_file_count: 0, template_consumer_count: 0}}));
+      m.limitedRow = {reverse_available: row.reverse_available && status.startup_verification_complete === true,
+        reverse_of: row.reverse_of};
+      m.stage = row.state;
+    } catch (_) {
+      if (this._migrationCurrent(m)) { m.stage = 'unknown'; m.limitedRow = null; }
+    } finally { if (this._migrationCurrent(m)) { m.busy = false; this.render(); } }
+  }
+
+  async _prepareLimitedReverse() {
+    const m = this._migration;
+    if (!m?.limited || m.stage !== 'applied' || !m.limitedRow?.reverse_available || m.busy || !this._migrationCurrent(m)) return;
+    m.busy = true; this.render();
+    try {
+      const result = await this._migrationRequest(this._hass, {type: 'ha_entity_renamer/unqualified/reverse_prepare',
+        operation_id: m.operation_id, fingerprint: m.fingerprint});
+      if (!this._migrationCurrent(m)) return;
+      if (!this._validMigrationReview(result) || result.mode !== 'unqualified_registry'
+          || result.reverse_of !== m.operation_id) throw new Error('invalid_reverse_review');
+      this._migration = {owner: m.owner, epoch: m.epoch, session: m.session, limited: true,
+        recoveredIdentity: true, reverseOf: m.operation_id, stage: 'review', busy: false, attempted: false,
+        operation_id: result.operation_id, fingerprint: result.fingerprint,
+        review: JSON.parse(JSON.stringify({changes: result.changes, dependencies: {...result.dependencies,
+          domains: [], files: [], yaml_file_count: 0, template_consumer_count: 0}}))};
+      this._confirmation = null; this._confirmDialogOpen = true; this.render();
+    } catch (_) { if (this._migrationCurrent(m)) { m.busy = false; m.limitedRow = null; this.render(); } }
+  }
+
+  _limitedStateText(state) {
+    return state === 'awaiting_restart_verification'
+      ? this._migrationText('Registry fields were observed. Persistence awaits verification after Home Assistant restarts. Do not repeat this operation.', 'Zaobserwowano pola rejestru. Trwałość zostanie sprawdzona po ponownym uruchomieniu Home Assistant. Nie powtarzaj operacji.')
+      : state === 'applied' ? this._migrationText('Registry fields matched after Home Assistant restarted.', 'Pola rejestru były zgodne po ponownym uruchomieniu Home Assistant.')
+      : this._migrationText('The outcome is unknown. Check status; do not repeat this operation.', 'Wynik jest nieustalony. Sprawdź stan; nie powtarzaj operacji.');
+  }
+
+  _renderLimitedResult() {
+    const m = this._migration;
+    return `<section class="apply-result" aria-labelledby="limitedResultTitle" aria-busy="${m.busy}">
+      <h2 id="limitedResultTitle">${this._migrationText('Registry-only operation', 'Operacja w samym rejestrze')}</h2>
+      <p role="status">${m.busy ? this._migrationText('Checking status…', 'Sprawdzanie stanu…') : _esc(this._limitedStateText(m.stage))}</p>
+      <code>${_esc(m.operation_id)}</code>${this._renderCoverageLimitations(m.review?.dependencies?.coverage)}
+      <button type="button" class="btn btn-outline" id="inspectLimitedMigration" ${m.busy ? 'disabled' : ''}>${this._migrationText('Check status', 'Sprawdź stan')}</button>
+      ${m.limitedRow?.reverse_available && m.stage === 'applied' ? `<button type="button" class="btn btn-outline" id="prepareLimitedReverse">${this._migrationText('Review reverse', 'Sprawdź cofnięcie')}</button>` : ''}
+      ${!m.busy ? `<button type="button" class="btn btn-primary" id="finishMigration">${this._migrationText('Finish', 'Zakończ')}</button>` : ''}
+    </section>`;
   }
 
   _canRestoreMigration(m = this._migration) {
@@ -3696,10 +3787,10 @@ class HAEntityRenamer extends HTMLElement {
 
   _finishMigration() {
     const m = this._migration;
-    if (!m || m.busy || !['applied', 'restored', 'refused'].includes(m.stage) || m.restoreConsent || !this._migrationCurrent(m)) return;
-    if (!m.recoveredIdentity && m.stage !== 'refused') { this._renameQueue = []; this._deviceRenameQueue = {}; this._impactResults = null; }
+    if (!m || m.busy || !(m.limited ? ['applied', 'awaiting_restart_verification', 'unknown'] : ['applied', 'restored', 'refused']).includes(m.stage) || m.restoreConsent || !this._migrationCurrent(m)) return;
+    if (!m.recoveredIdentity && m.stage !== 'refused' && (!m.limited || m.stage !== 'unknown')) { this._renameQueue = []; this._deviceRenameQueue = {}; this._impactResults = null; }
     if (m.lifecycleEntry) this._recoveryCardScope?.entries.delete(m.lifecycleEntry);
-    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails, refusalCode: m.refusalCode, applyRefusalCode: m.applyRefusalCode}};
+    this._message = {type: m.stage === 'refused' ? 'warning' : 'info', migrationSummary: {stage: m.stage, limited: m.limited, coverage: m.review?.dependencies?.coverage || [], refusalDetails: m.refusalDetails, scriptTriggerDetails: m.scriptTriggerDetails, refusalCode: m.refusalCode, applyRefusalCode: m.applyRefusalCode}};
     this._migration = null; this.render();
   }
 
@@ -3708,8 +3799,11 @@ class HAEntityRenamer extends HTMLElement {
       yaml_sources: this._migrationText('YAML and includes', 'YAML i pliki dołączane'),
       config_entries: this._migrationText('Integration configuration entries', 'Wpisy konfiguracji integracji'),
       automation: this._migrationText('Automations', 'Automatyzacje'), script: this._migrationText('Scripts', 'Skrypty'),
+      yaml: 'YAML', powercalc: 'Powercalc', recorder: 'Recorder',
       dashboard: this._migrationText('Dashboards', 'Pulpity'), energy: this._migrationText('Energy', 'Energia')}[source] || source);
-    const coverageReason = row => row.reason === 'integration_code_not_enumerated'
+    const coverageReason = row => row.reason === 'unqualified_core_dependency_rewrite_skipped'
+      ? this._migrationText('Not performed — change manually.', 'Nie wykonano — zmień ręcznie.')
+      : row.reason === 'integration_code_not_enumerated'
       ? this._migrationText('Custom integration code was not inspected.', 'Kod integracji niestandardowej nie został sprawdzony.')
       : row.reason === 'dynamic_reference_unverified' ? this._migrationText('A dynamic or unsupported field could not be resolved.', 'Nie można ustalić zawartości pola dynamicznego lub nieobsługiwanego.')
       : row.reason === 'external_consumers_not_enumerated' ? this._migrationText('External consumers were not enumerated.', 'Odbiorcy zewnętrzni nie zostali zinwentaryzowani.')
@@ -3768,6 +3862,7 @@ class HAEntityRenamer extends HTMLElement {
   }
 
   _renderFinishedMigration(summary) {
+    if (summary.limited) return `<span>${_esc(this._limitedStateText(summary.stage))}</span>${this._renderCoverageLimitations(summary.coverage)}`;
     const result = summary.stage === 'applied'
       ? this._migrationText('Applied scope independently inspected; requested registry fields match.', 'Zastosowany zakres niezależnie sprawdzony; żądane pola rejestru są zgodne.')
       : summary.stage === 'restored'
@@ -3788,8 +3883,8 @@ class HAEntityRenamer extends HTMLElement {
           references: row.references.map(ref => ({...ref, before: ref.after, after: ref.before}))})),
         config_entries: (m.review.dependencies.config_entries || []).map(entry => ({...entry, before: entry.after, after: entry.before}))},
     } : m.review;
-    const title = inverse ? this._migrationText('Restore this operation', 'Wycofaj tę operację') : this._migrationText('Dependency update plan', 'Plan aktualizacji zależności');
-    const body = inverse ? this._migrationText('Confirm only the inverse changes below for this current operation. Other operations are excluded.', 'Potwierdź wyłącznie poniższe zmiany odwrotne bieżącej operacji. Inne operacje są wykluczone.') : m.stage === 'preparing' ? this._migrationText('Preparing server review…', 'Przygotowywanie przeglądu na serwerze…')
+    const title = m.limited ? this._migrationText('Registry-only plan', 'Plan zmiany w samym rejestrze') : inverse ? this._migrationText('Restore this operation', 'Wycofaj tę operację') : this._migrationText('Dependency update plan', 'Plan aktualizacji zależności');
+    const body = m.limited && m.stage === 'review' ? this._migrationText('This Home Assistant version is untested. Only registry fields will change; dependencies will not be rewritten. Review them and change them manually.', 'Ta wersja Home Assistant nie była testowana. Zmienią się tylko pola rejestru; zależności nie zostaną przepisane. Sprawdź je i zmień ręcznie.') : inverse ? this._migrationText('Confirm only the inverse changes below for this current operation. Other operations are excluded.', 'Potwierdź wyłącznie poniższe zmiany odwrotne bieżącej operacji. Inne operacje są wykluczone.') : m.stage === 'preparing' ? this._migrationText('Preparing server review…', 'Przygotowywanie przeglądu na serwerze…')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_script_state_trigger' ? this._migrationText('An enabled automation monitors this script’s state. This dependency cannot yet be migrated safely. Nothing was applied.', 'Włączona automatyzacja obserwuje stan tego skryptu. Tej zależności nie można jeszcze bezpiecznie przenieść. Niczego nie zastosowano.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_registry_only_core' ? this._migrationText('On this Home Assistant version, renaming an entity that no YAML configuration uses cannot be verified yet. Nothing was changed.', 'W tej wersji Home Assistant nie można jeszcze zweryfikować zmiany nazwy encji, której nie używa żadna konfiguracja YAML. Niczego nie zmieniono.')
       : m.stage === 'refused' && m.refusalCode === 'unsupported_core_version' ? this._migrationText('This Home Assistant version is below the minimum supported by Entity Renamer. Nothing was changed.', 'Ta wersja Home Assistant jest starsza niż minimalna obsługiwana przez Entity Renamer. Niczego nie zmieniono.')
@@ -3812,7 +3907,7 @@ class HAEntityRenamer extends HTMLElement {
       ${review ? `<h3 id="migrationChangesTitle">${this._migrationText('Server changes', 'Zmiany serwera')}</h3>
         <div role="region" tabindex="0" aria-labelledby="migrationChangesTitle" style="max-width:100%;overflow:auto"><table class="queue-table"><thead><tr><th scope="col">${this._migrationText('Target', 'Cel')}</th><th scope="col">${this._migrationText('Field', 'Pole')}</th><th scope="col">${this._migrationText('Before', 'Przed')}</th><th scope="col">${this._migrationText('After', 'Po')}</th></tr></thead><tbody>${rows}</tbody></table></div>
         <h3>${this._migrationText('Dependencies', 'Zależności')}</h3><p>${_esc(domains || this._migrationText('None admitted', 'Brak przyjętych'))}</p>
-        <p>${this._migrationText('YAML files', 'Pliki YAML')}: ${review.dependencies.yaml_file_count}. ${this._migrationText('Template consumers', 'Odbiorcy Template')}: ${review.dependencies.template_consumer_count}.</p>
+        ${m.limited ? '' : `<p>${this._migrationText('YAML files', 'Pliki YAML')}: ${review.dependencies.yaml_file_count}. ${this._migrationText('Template consumers', 'Odbiorcy Template')}: ${review.dependencies.template_consumer_count}.</p>`}
         ${(review.dependencies.config_entries || []).map(entry => `<p>${entry.kind === 'powercalc' ? this._migrationText('Powercalc group', 'Grupa Powercalc') : this._migrationText('Template entry', 'Wpis Template')}: <code>${_esc(entry.entity_id)}</code> — <code>${_esc(entry.before)}</code> → <code>${_esc(entry.after)}</code></p>`).join('')}
         ${(review.dependencies.dashboards || []).map(row => `<details open><summary>${this._migrationText('Dashboard', 'Pulpit')}: <code>${_esc(row.route ?? this._migrationText('Default', 'Domyślny'))}</code></summary><ul>${row.references.map(ref => `<li><code>${_entityIdHtml(ref.before)}</code> → <code>${_entityIdHtml(ref.after)}</code> (${ref.occurrences} ${this._migrationText('references', 'odwołań')})</li>`).join('')}</ul></details>`).join('')}
         ${review.dependencies.files.map(file => `<details open><summary><code>${_esc(file.path)}</code> — ${file.edit_count} ${this._migrationText('edits', 'zmian')}</summary><ul>${file.references.map(ref => `<li>${ref.kind === 'script_key' ? this._migrationText('Script key', 'Klucz skryptu') + ': ' : ''}<code>${_entityIdHtml(ref.before)}</code> → <code>${_entityIdHtml(ref.after)}</code> (${ref.occurrences} ${ref.kind === 'script_key' ? this._migrationText('definition', 'definicja') : this._migrationText('references', 'odwołań')})</li>`).join('')}</ul></details>`).join('')}
@@ -3857,6 +3952,7 @@ class HAEntityRenamer extends HTMLElement {
   _renderApplyResult() {
     const m = this._migration;
     if (!m?.attempted || m.owner !== this._hass?.user?.id || this._hass?.user?.is_admin !== true) return '';
+    if (m.limited) return this._renderLimitedResult();
     if (m.restoreConsent) return this._renderMigrationReview(true);
     const observation = this._migrationText('unavailable', 'niedostępny');
     const restoreGuidance = m.restoreAttempted
@@ -4233,7 +4329,7 @@ class HAEntityRenamer extends HTMLElement {
     const analyzeImpact = root.getElementById('analyzeImpact');
     if (analyzeImpact) analyzeImpact.addEventListener('click', () => this._analyzeImpact());
 
-    for (const [id, method] of [['prepareMigration', '_prepareMigration'], ['inspectMigration', '_inspectMigration'], ['finishMigration', '_finishMigration'], ['reviewMigrationRestore', '_reviewMigrationRestore'], ['cancelMigrationRestore', '_cancelMigrationRestore']]) {
+    for (const [id, method] of [['prepareMigration', '_prepareMigration'], ['inspectMigration', '_inspectMigration'], ['finishMigration', '_finishMigration'], ['reviewMigrationRestore', '_reviewMigrationRestore'], ['cancelMigrationRestore', '_cancelMigrationRestore'], ['inspectLimitedMigration', '_inspectLimitedMigration'], ['prepareLimitedReverse', '_prepareLimitedReverse']]) {
       root.getElementById(id)?.addEventListener('click', () => this[method]());
     }
     root.getElementById('applyMigration')?.addEventListener('click', () => this._requestWriteWarning('migration'));
