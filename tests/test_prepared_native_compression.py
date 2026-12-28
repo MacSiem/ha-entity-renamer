@@ -160,6 +160,66 @@ class SourceCompressionTests(unittest.IsolatedAsyncioTestCase):
             'old_payload': len(json_bytes(old)),
             'new_payload': len(json_bytes(store.resolve(*reference[:2])))}))
 
+    async def test_large_composition_survives_restart_without_losing_sections(self):
+        baseline = source_baseline()
+        composition = source_composition(baseline)
+        mod = importlib.import_module(fixtures.PACKAGE + '.native_template_composition')
+        encoded = mod.encode_composition(composition, baseline)
+        encoded['synthetic_large_section'] = ['Z' * (31 * 1024 * 1024), 'Y' * (31 * 1024 * 1024)]
+        with patch.object(mod, 'encode_composition', return_value=encoded), \
+             patch.object(mod, 'decode_composition', side_effect=lambda payload, _baseline: payload):
+            store = await self.fresh()
+            reference = await store.create_native_inputs('large_composition', baseline, composition=composition)
+            saved = store.resolve(*reference[:2])
+            self.assertEqual(saved['schema'], 4)
+            reopened = await self.fresh(store.store)
+            decoded_baseline, decoded_composition = reopened.resolve_composition(reference)
+            self.assertEqual(decoded_baseline, baseline)
+            self.assertEqual(decoded_composition, encoded)
+            self.assertLess(len(json_bytes(saved)), prepared._MAX_BYTES)
+            print('COMPOSITION_SECTION_SIZES', json.dumps({'composition_json': len(json_bytes(encoded)),
+                'baseline_codec': len(saved['codec']), 'composition_codec': len(saved['composition_codec']),
+                'envelope': len(json_bytes(saved))}))
+
+    async def test_compressed_real_typed_composition_reopens_after_restart(self):
+        baseline = source_baseline()
+        composition = source_composition(baseline, True)
+        with patch.object(prepared, '_MAX_BYTES', 5000):
+            store = await self.fresh()
+            reference = await store.create_native_inputs('typed_composition', baseline, composition=composition)
+            self.assertEqual(store.resolve(*reference[:2])['schema'], 4)
+            reopened = await self.fresh(store.store)
+            self.assertEqual(reopened.resolve_composition(reference), (baseline, composition))
+            self.assertEqual(reopened.resolve_native_inputs(reference, baseline.receipt), baseline)
+
+    async def test_compressed_composition_refuses_corruption_and_expansion_limit(self):
+        baseline = source_baseline()
+        composition = source_composition(baseline)
+        mod = importlib.import_module(fixtures.PACKAGE + '.native_template_composition')
+        encoded = mod.encode_composition(composition, baseline)
+        encoded['synthetic_padding'] = 'Q' * 20000
+        with patch.object(mod, 'encode_composition', return_value=encoded), \
+             patch.object(mod, 'decode_composition', side_effect=lambda payload, _baseline: payload), \
+             patch.object(prepared, '_MAX_BYTES', 10000):
+            store = await self.fresh()
+            ref = await store.create_native_inputs('compressed_composition', baseline, composition=composition)
+            saved = store.resolve(*ref[:2])
+            self.assertEqual(saved['schema'], 4)
+            reopened = await self.fresh(store.store)
+            self.assertEqual(reopened.resolve_composition(ref), (baseline, encoded))
+            compressed = base64.b64decode(saved['composition_codec'])
+            for broken in (compressed[:-1], compressed + b'junk', compressed + compressed,
+                           zlib.compress(b'{"a":1,"a":2}'), zlib.compress(b'[]')):
+                payload = dict(saved, composition_codec=base64.b64encode(broken).decode())
+                bad, badref = await self.persist_payload(payload, baseline)
+                with self.assertRaises(ValueError):
+                    bad.resolve_composition(badref)
+            with patch.object(prepared, '_MAX_COMPOSITION_BYTES', 100):
+                with self.assertRaises(ValueError):
+                    reopened.resolve_composition(ref)
+                with self.assertRaises(ValueError):
+                    await store.create_native_inputs('excessive', baseline, composition=composition)
+
     async def test_small_old_schema1_and_schema2_bytes_digests_exact(self):
         baseline = source_baseline()
         for composition in (None, source_composition(baseline), source_composition(baseline, True)):

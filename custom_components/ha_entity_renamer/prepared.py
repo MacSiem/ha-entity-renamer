@@ -19,6 +19,8 @@ import zlib
 _ID = re.compile(r'[A-Za-z0-9_-]{1,80}\Z')
 _MAX_PLANS = 1000
 _MAX_BYTES = 60 * 1024 * 1024
+# Bound the expanded composition independently; persisted envelopes keep the 60 MiB limit.
+_MAX_COMPOSITION_BYTES = 192 * 1024 * 1024
 
 
 def _canonical_bytes(value):
@@ -75,6 +77,13 @@ def _native_payload(baseline, composition):
                       allow_nan=False).encode()) > _MAX_BYTES:
         payload.update(schema=3, encoding='zlib+base64',
                        codec=base64.b64encode(zlib.compress(raw)).decode('ascii'))
+    if composition is not None and len(json.dumps(payload, sort_keys=True, separators=(',', ':'),
+                                                   allow_nan=False).encode()) > _MAX_BYTES:
+        composition_raw = json.dumps(payload.pop('composition'), sort_keys=True,
+                                     separators=(',', ':'), allow_nan=False).encode()
+        if len(composition_raw) > _MAX_COMPOSITION_BYTES:
+            raise ValueError('composition_size_limit')
+        payload.update(schema=4, composition_codec=base64.b64encode(zlib.compress(composition_raw)).decode('ascii'))
     return payload, native_digest
 
 
@@ -160,20 +169,22 @@ class PreparedStore:
         payload = self.resolve(reference[0], reference[1])
         if (type(payload) is not dict or canonical_digest(payload) != reference[1]
                 or type(payload.get('schema')) is not int
-                or payload['schema'] not in (1, 2, 3)):
+                or payload['schema'] not in (1, 2, 3, 4)):
             raise ValueError()
         schema = payload['schema']
         keys = {'kind', 'schema', 'codec', 'baseline_digest'}
         if schema == 2 or schema == 3 and 'composition' in payload:
             keys.add('composition')
-        if schema == 3:
+        if schema in (3, 4):
             keys.add('encoding')
+        if schema == 4:
+            keys.add('composition_codec')
         if (set(payload) != keys or payload['kind'] != 'native_input_baseline'
                 or payload['baseline_digest'] != reference[2]
                 or type(payload['codec']) is not str):
             raise ValueError()
         raw = base64.b64decode(payload['codec'], validate=True)
-        if schema == 3:
+        if schema in (3, 4):
             if payload['encoding'] != 'zlib+base64':
                 raise ValueError()
             # max_length bounds allocation. Do not use flush(): its length is
@@ -186,6 +197,24 @@ class PreparedStore:
                 raise ValueError() from None
             if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
                 raise ValueError()
+        if schema == 4:
+            if type(payload['composition_codec']) is not str:
+                raise ValueError()
+            compressed = base64.b64decode(payload['composition_codec'], validate=True)
+            decoder = zlib.decompressobj()
+            try:
+                expanded = decoder.decompress(compressed, _MAX_COMPOSITION_BYTES + 1)
+            except zlib.error:
+                raise ValueError() from None
+            if (len(expanded) > _MAX_COMPOSITION_BYTES or not decoder.eof
+                    or decoder.unused_data or decoder.unconsumed_tail):
+                raise ValueError()
+            from .persistence import _pairs, _constant
+            composition = json.loads(expanded, object_pairs_hook=_pairs, parse_constant=_constant)
+            if (type(composition) is not dict or json.dumps(composition, sort_keys=True,
+                    separators=(',', ':'), allow_nan=False).encode() != expanded):
+                raise ValueError()
+            payload = {**payload, 'composition': composition}
         baseline = decode_baseline(raw)
         if baseline.digest != reference[2]:
             raise ValueError()
