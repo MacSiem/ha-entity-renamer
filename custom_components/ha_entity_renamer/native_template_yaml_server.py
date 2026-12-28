@@ -6,6 +6,8 @@ The Runtime owns its lock and cancellation-drained task through close().
 """
 from __future__ import annotations
 
+from .prepared import composition_wire
+
 import asyncio
 import hashlib
 import json
@@ -396,7 +398,7 @@ def _retained_powercalc_preparation_fence(server, reference):
     _need(canonical_digest(payload) == reference[1] and baseline.receipt == receipt,
           'original_binding_changed')
     wire, check_composition = retain_state_composition(composition, baseline)
-    _need(_exact_json_equal(wire, _freeze_json(payload.get('composition'))),
+    _need(_exact_json_equal(wire, _freeze_json(composition_wire(payload, reference[1]))),
           'composition_changed')
     frozen_receipt = _freeze_json(_receipt_values(receipt))
 
@@ -668,7 +670,7 @@ class NativeTemplateYAMLServer:
                   and _baseline_stamp(self.chain.baseline) == original_stamp,
                   'original_binding_changed')
             _need(self.chain.baseline.receipt == self.receipt
-                  and self._composition_current(payload.get('composition')),
+                  and self._composition_current(composition_wire(payload, reference[1])),
                   'composition_changed')
         retained = _retained_powercalc_preparation_fence(self, reference)
         self._preparation_current = retained if retained is not None else preparation_current

@@ -1,6 +1,8 @@
 """Read-only reconstruction of one witnessed Powercalc source handoff."""
 from __future__ import annotations
 
+from .prepared import composition_wire
+
 from decimal import Decimal, InvalidOperation
 from datetime import datetime
 import json
@@ -22,7 +24,7 @@ def _composition(chain):
     if type(reference) is not tuple or len(reference) != 3:
         return None
     row = chain.preparations.plans.get(reference[0])
-    payload = None if row is None else row['payload'].get('composition')
+    payload = None if row is None else composition_wire(row['payload'], reference[1])
     if not (type(payload) is dict and payload.get('profile') in
             ('powercalc_source_own_binding_v1', 'template_controlled_powercalc_v1')):
         return None

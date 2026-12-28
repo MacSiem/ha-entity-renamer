@@ -192,6 +192,24 @@ class SourceCompressionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reopened.resolve_composition(reference), (baseline, composition))
             self.assertEqual(reopened.resolve_native_inputs(reference, baseline.receipt), baseline)
 
+    async def test_shared_composition_reader_authenticates_the_raw_envelope(self):
+        baseline = source_baseline()
+        composition = source_composition(baseline, True)
+        for limit in (5000, 1000000):
+            with patch.object(prepared, '_MAX_BYTES', limit):
+                store = await self.fresh()
+                ref = await store.create_native_inputs('bound', baseline, composition=composition)
+                raw = store.resolve(*ref[:2])
+                wire = prepared.composition_wire(raw, ref[1])
+                mod = importlib.import_module(fixtures.PACKAGE + '.native_template_composition')
+                self.assertEqual(mod.decode_composition(wire, baseline), composition)
+                with self.assertRaises(ValueError):
+                    prepared.composition_wire(raw, '0' * 64)
+                corrupt = deepcopy(raw)
+                corrupt['baseline_digest'] = '0' * 64
+                with self.assertRaises(ValueError):
+                    prepared.composition_wire(corrupt, ref[1])
+
     async def test_compressed_composition_refuses_corruption_and_expansion_limit(self):
         baseline = source_baseline()
         composition = source_composition(baseline)

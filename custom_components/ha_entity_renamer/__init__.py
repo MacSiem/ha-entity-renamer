@@ -2,6 +2,8 @@
 
 Imports remain lazy so pure planners can run without Home Assistant installed.
 """
+
+from .prepared import composition_wire
 from dataclasses import dataclass, field
 import asyncio
 
@@ -158,7 +160,7 @@ def _yaml_factory_for_plan(preparations, plan):
     row = preparations.plans.get(plan.native_inputs[0])
     if row is None or row['digest'] != plan.native_inputs[1]:
         raise Refused('yaml_original_profile_unavailable')
-    composition = row['payload'].get('composition')
+    composition = composition_wire(row['payload'], plan.native_inputs[1])
     profile = composition.get('profile') if type(composition) is dict else None
     if profile == 'powercalc_source_own_binding_v1':
         from .powercalc_public_server import PowercalcPublicServer

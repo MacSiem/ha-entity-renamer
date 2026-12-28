@@ -6,6 +6,8 @@ Only the genuine receipted adapter owns writes and captures file CAS returns.
 """
 from __future__ import annotations
 
+from .prepared import composition_wire
+
 import asyncio
 from dataclasses import asdict, dataclass, fields
 from collections import Counter
@@ -284,8 +286,11 @@ def assert_state_yaml_composition(chain, change):
             raise Refused('template_state_yaml_preparation_changed')
         if baseline.digest != reference[2]:
             raise Refused('template_state_yaml_original_baseline_changed')
-        composition = decode_composition(payload.get('composition'), baseline)
+        original_wire = composition_wire(payload, reference[1])
+        composition = decode_composition(original_wire, baseline)
         wire, check = retain_state_composition(composition, baseline)
+        if not _exact_json_equal(original_wire, _freeze_json(wire)):
+            raise Refused('template_state_yaml_original_composition_changed')
         # Parse the authenticated receipt once; its detached recursively frozen
         # fields are checked against both live receipt objects at every fence.
         original_receipt = _freeze_json(_receipt_values(baseline.receipt))
@@ -300,8 +305,7 @@ def assert_state_yaml_composition(chain, change):
             raise Refused('template_state_yaml_preparation_changed')
         composition = binding[2]
     binding[4](composition)
-    if (not _exact_json_equal(binding[3], binding[7])
-            or not _exact_json_equal(payload.get('composition'), binding[7])):
+    if not _exact_json_equal(binding[3], binding[7]):
         raise Refused('template_state_yaml_original_composition_changed')
     if (type(composition) not in expected[type(change)] or baseline != chain.baseline
             or not _exact_json_equal(_receipt_values(chain.original_receipt), binding[6])

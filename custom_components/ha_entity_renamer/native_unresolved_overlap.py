@@ -12,6 +12,8 @@ admission (native_automation_lifecycle).
 """
 from __future__ import annotations
 
+from .prepared import composition_wire
+
 from .transaction import Refused
 
 REASON = 'unresolved_operation_overlap'
@@ -90,7 +92,7 @@ async def async_unresolved_footprint(hass, preparations, journal):
         row = preparations.plans.get(reference[0])
         if type(row) is not dict or row.get('digest') != reference[1]:
             continue
-        encoded = row.get('payload', {}).get('composition') if type(row.get('payload')) is dict else None
+        encoded = composition_wire(row['payload'], reference[1]) if type(row.get('payload')) is dict else None
         if type(encoded) is not dict or encoded.get('profile') not in _CHAIN_PROFILES:
             continue
         try:

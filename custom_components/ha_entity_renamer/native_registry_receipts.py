@@ -37,7 +37,7 @@ from .native_config_transition import (
     NativeConfigEffectAudit, prepared_helper_digest, validate_config_transition,
     _projection as _config_projection,
 )
-from .prepared import PreparedStore, canonical, canonical_digest, decode_change
+from .prepared import PreparedStore, canonical, canonical_digest, decode_change, composition_wire
 from .transaction import PhaseContext, Plan
 from .yaml_transaction import PreparedYAML
 from .accepted_input_state import AcceptedInputState, initial_sources, fold_yaml_calls
@@ -713,7 +713,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
                 and set(self.plan.required_scopes) == {'registry'}
                 and set(self.plan.verification_adapters) == {'registry'}
                 and all(step.adapter == 'registry' for step in self.plan.steps)
-                and type(payload) is dict and payload.get('composition') is None)
+                and type(payload) is dict and payload.get('composition') is None and payload.get('schema') != 4)
 
     def _template_preintent_foreign_eligible(self, sequence, *, owned=None):
         """One independent pre-intent delta for the ordinary Template profile."""
@@ -1259,7 +1259,7 @@ Listeners, interleaved YAML and unknown predecessors remain unsupported.
         from .controlled_script_composition import ControlledScriptComposition
         stored = self.preparations.plans.get(self.plan.native_inputs[0])
         payload = stored.get('payload') if type(stored) is dict else None
-        encoded = payload.get('composition') if type(payload) is dict else None
+        encoded = composition_wire(payload, self.plan.native_inputs[1]) if type(payload) is dict else None
         if type(encoded) is not dict or encoded.get('profile') != 'template_controlled_script_reload_v1':
             return None
         baseline, composition = self.preparations.resolve_composition(self.plan.native_inputs)

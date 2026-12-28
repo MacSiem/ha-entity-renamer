@@ -76,6 +76,32 @@ def _composition_bytes(value):
     return raw
 
 
+def composition_wire(payload, expected_digest):
+    """Authenticate the exact stored envelope before decoding its composition."""
+    if type(payload) is not dict or canonical_digest(payload) != expected_digest:
+        raise ValueError('composition_envelope_mismatch')
+    if payload.get('schema') != 4:
+        return payload.get('composition')
+    if (set(payload) != {'kind', 'schema', 'codec', 'baseline_digest', 'encoding', 'composition_codec'}
+            or payload.get('kind') != 'native_input_baseline' or payload.get('encoding') != 'zlib+base64'
+            or type(payload['composition_codec']) is not str):
+        raise ValueError('composition_envelope_invalid')
+    compressed = base64.b64decode(payload['composition_codec'], validate=True)
+    decoder = zlib.decompressobj()
+    try:
+        expanded = decoder.decompress(compressed, _MAX_COMPOSITION_BYTES + 1)
+    except zlib.error:
+        raise ValueError('composition_codec_invalid') from None
+    if (len(expanded) > _MAX_COMPOSITION_BYTES or not decoder.eof
+            or decoder.unused_data or decoder.unconsumed_tail):
+        raise ValueError('composition_codec_invalid')
+    from .persistence import _pairs, _constant
+    composition = json.loads(expanded, object_pairs_hook=_pairs, parse_constant=_constant)
+    if type(composition) is not dict or _composition_bytes(composition) != expanded:
+        raise ValueError('composition_codec_invalid')
+    return composition
+
+
 def _native_payload(baseline, composition):
     """Pure codec work on detached inputs; no Store or Home Assistant access."""
     from .native_input_baseline import encode_baseline
@@ -210,22 +236,7 @@ class PreparedStore:
             if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
                 raise ValueError()
         if schema == 4:
-            if type(payload['composition_codec']) is not str:
-                raise ValueError()
-            compressed = base64.b64decode(payload['composition_codec'], validate=True)
-            decoder = zlib.decompressobj()
-            try:
-                expanded = decoder.decompress(compressed, _MAX_COMPOSITION_BYTES + 1)
-            except zlib.error:
-                raise ValueError() from None
-            if (len(expanded) > _MAX_COMPOSITION_BYTES or not decoder.eof
-                    or decoder.unused_data or decoder.unconsumed_tail):
-                raise ValueError()
-            from .persistence import _pairs, _constant
-            composition = json.loads(expanded, object_pairs_hook=_pairs, parse_constant=_constant)
-            if type(composition) is not dict or _composition_bytes(composition) != expanded:
-                raise ValueError()
-            payload = {**payload, 'composition': composition}
+            payload = {**payload, 'composition': composition_wire(payload, reference[1])}
         baseline = decode_baseline(raw)
         if baseline.digest != reference[2]:
             raise ValueError()

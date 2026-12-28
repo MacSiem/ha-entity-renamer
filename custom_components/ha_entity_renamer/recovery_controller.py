@@ -4,6 +4,8 @@ No client Plan/roots/paths, new Store, readiness promotion or uncertain replay.
 Inspect is evidence only. Restore repeats admission, optionally acknowledges a
 proved setup effect, then independently uses the existing strict reverse binder.
 """
+
+from .prepared import composition_wire
 import asyncio
 from dataclasses import dataclass
 
@@ -460,7 +462,7 @@ class RecoveryController:
                     native = record.plan.native_inputs
                     stored = (preparations.plans.get(native[0]) if type(native) is tuple and len(native) == 3
                               and type(native[0]) is str else None)
-                    encoded = stored['payload'].get('composition') if stored is not None else None
+                    encoded = composition_wire(stored['payload'], native[1]) if stored is not None else None
                     is_controlled_pc = _controlled_powercalc_plan(preparations, record)
                     if (is_controlled_pc and record.status == 'applied' and record.direction == 'forward'
                             and record.phases == ('verified',) * len(record.plan.steps)):
@@ -565,7 +567,7 @@ class RecoveryController:
             native = record.plan.native_inputs
             stored = (preparations.plans.get(native[0]) if type(native) is tuple and len(native) == 3
                       and type(native[0]) is str else None)
-            encoded = stored['payload'].get('composition') if stored is not None else None
+            encoded = composition_wire(stored['payload'], native[1]) if stored is not None else None
             controlled_powercalc = _controlled_powercalc_plan(preparations, record)
             if type(encoded) is dict and encoded.get('profile') == 'powercalc_source_own_binding_v1':
                 from .powercalc_composition import PowercalcComposition

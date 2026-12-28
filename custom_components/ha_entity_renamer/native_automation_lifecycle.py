@@ -6,6 +6,8 @@ is not a general action/timer/event continuation or crash recovery mechanism.
 """
 from __future__ import annotations
 
+from .prepared import composition_wire
+
 from copy import deepcopy
 import threading
 import hashlib
@@ -91,7 +93,7 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
             payload = row.get('payload')
             if type(payload) is not dict:
                 continue
-            composition = payload.get('composition')
+            composition = composition_wire(payload, reference[1])
             if type(composition) is not dict or composition.get('profile') != 'template_controlled_reload_v1':
                 continue
         if record.plan.required_scopes != ('registry', 'yaml'):
@@ -100,7 +102,7 @@ async def async_assert_no_pending_automation_lifecycle(hass, preparations, journ
         _need(type(reference) is tuple and len(reference) == 3)
         row = preparations.plans.get(reference[0])
         _need(row is not None and row['digest'] == reference[1])
-        composition = row['payload'].get('composition')
+        composition = composition_wire(row['payload'], reference[1])
         if type(composition) is dict and composition.get('profile') in ('template_dependent_yaml_v1', 'template_mixed_state_binding_v1', 'template_controlled_reload_v1'):
             if record.status != 'refused' or composition.get('profile') == 'template_controlled_reload_v1':
                 candidates.append(record)
