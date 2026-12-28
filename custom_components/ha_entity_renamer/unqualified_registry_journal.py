@@ -50,12 +50,17 @@ def _validate_plan(plan):
     _encoded(plan)
 
 
-def fingerprint(actor, version, plan):
+def fingerprint(actor, version, plan, reverse_of=None):
     if (type(actor) is not str or not actor or len(actor) > 255 or type(version) is not str
             or not version or len(version) > 80):
         raise ValueError('unqualified_scope_invalid')
     _validate_plan(plan)
-    return hashlib.sha256(_encoded({'actor': actor, 'version': version, 'plan': plan})).hexdigest()
+    scope = {'actor': actor, 'version': version, 'plan': plan}
+    if reverse_of is not None:
+        if type(reverse_of) is not str or not _ID.fullmatch(reverse_of):
+            raise ValueError('unqualified_reverse_invalid')
+        scope['reverse_of'] = reverse_of
+    return hashlib.sha256(_encoded(scope)).hexdigest()
 
 
 def _decode(payload):
@@ -66,13 +71,30 @@ def _decode(payload):
     result = deepcopy(payload['operations'])
     for operation, row in result.items():
         if (type(operation) is not str or not _ID.fullmatch(operation) or type(row) is not dict
-                or set(row) != {'actor', 'version', 'plan', 'fingerprint', 'state', 'boot_id'}
+                or set(row) not in ({'actor', 'version', 'plan', 'fingerprint', 'state', 'boot_id'},
+                                    {'actor', 'version', 'plan', 'fingerprint', 'state', 'boot_id', 'reverse_of'})
                 or type(row['boot_id']) is not str or not _ID.fullmatch(row['boot_id'])
                 or row['state'] not in _STATES
-                or fingerprint(row['actor'], row['version'], row['plan']) != row['fingerprint']):
+                or fingerprint(row['actor'], row['version'], row['plan'], row.get('reverse_of')) != row['fingerprint']):
             raise ValueError('unqualified_journal_invalid')
+    reversed_operations = set()
+    for row in result.values():
+        if 'reverse_of' not in row:
+            continue
+        original_id = row['reverse_of']
+        original = result.get(original_id)
+        if (original is None or original['state'] != 'applied' or 'reverse_of' in original
+                or original_id in reversed_operations or row['plan'] != reverse_plan(original['plan'])):
+            raise ValueError('unqualified_reverse_invalid')
+        reversed_operations.add(original_id)
     _encoded(payload)
     return result
+
+
+def reverse_plan(plan):
+    _validate_plan(plan)
+    return [{'kind': row['kind'], 'identity': row['identity'],
+             'before': deepcopy(row['after']), 'after': deepcopy(row['before'])} for row in plan]
 
 
 def _matches(plan, observed):
@@ -141,18 +163,26 @@ class UnqualifiedRegistryJournal:
             self._ready()
             return deepcopy(self.records.get(operation))
 
-    async def create_intent(self, operation, actor, version, plan, expected_fingerprint):
+    async def create_intent(self, operation, actor, version, plan, expected_fingerprint, *, reverse_of=None):
         async with self.lock:
             self._ready()
             if (type(operation) is not str or not _ID.fullmatch(operation)
                     or operation in self.records
                     or any(row['state'] not in _TERMINAL for row in self.records.values())):
                 raise ValueError('unqualified_operation_blocked')
-            digest = fingerprint(actor, version, plan)
+            if reverse_of is not None:
+                original = self.records.get(reverse_of)
+                if (original is None or original['state'] != 'applied' or 'reverse_of' in original
+                        or any(row.get('reverse_of') == reverse_of for row in self.records.values())
+                        or plan != reverse_plan(original['plan'])):
+                    raise ValueError('unqualified_reverse_unavailable')
+            digest = fingerprint(actor, version, plan, reverse_of)
             if digest != expected_fingerprint:
                 raise ValueError('unqualified_fingerprint_mismatch')
             row = {'actor': actor, 'version': version, 'plan': deepcopy(plan),
                    'fingerprint': digest, 'state': 'intent', 'boot_id': self.boot_id}
+            if reverse_of is not None:
+                row['reverse_of'] = reverse_of
             await self._save({**self.records, operation: row})
 
     async def record_live_observation(self, operation, observed):

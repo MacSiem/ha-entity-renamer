@@ -1,7 +1,7 @@
 """Limited registry API execution with durable intent and no replay."""
 import uuid
 
-from .unqualified_registry_journal import fingerprint
+from .unqualified_registry_journal import fingerprint, reverse_plan
 from .unqualified_registry_preview import preview
 
 
@@ -87,17 +87,60 @@ async def prepare(hass, runtime, mapping, names, devices, actor, version, guard,
             raise Refused('unresolved_operation')
         regs = _registries(hass)
         view, plan = _plan(regs, mapping, names, devices, guard)
-        runtime.unqualified_reviews = {key: row for key, row in runtime.unqualified_reviews.items()
-                                       if row[4] > hass.loop.time() and row[0] != actor}
-        if len(runtime.unqualified_reviews) >= 1000:
-            raise Refused('review_limit')
-        operation = 'limited-' + uuid.uuid4().hex
-        digest = fingerprint(actor, version, plan)
-        runtime.unqualified_reviews[operation] = (actor, version, plan, digest, hass.loop.time() + 900)
-        view.update({'mode': 'unqualified_registry', 'apply_available': True,
-                     'confirmation_required': True, 'operation_id': operation,
-                     'fingerprint': digest, 'reason': 'unqualified_core_dependencies_skipped'})
-        return view
+        return _retain(hass, runtime, view, plan, actor, version, None)
+
+
+def _retain(hass, runtime, view, plan, actor, version, reverse_of):
+    runtime.unqualified_reviews = {key: row for key, row in runtime.unqualified_reviews.items()
+                                   if row[4] > hass.loop.time() and row[0] != actor}
+    if len(runtime.unqualified_reviews) >= 1000:
+        raise Refused('review_limit')
+    operation = 'limited-' + uuid.uuid4().hex
+    digest = fingerprint(actor, version, plan, reverse_of)
+    runtime.unqualified_reviews[operation] = (actor, version, plan, digest, hass.loop.time() + 900, reverse_of)
+    view.update({'mode': 'unqualified_registry', 'apply_available': True,
+                 'confirmation_required': True, 'operation_id': operation,
+                 'fingerprint': digest, 'reason': 'unqualified_core_dependencies_skipped'})
+    if reverse_of is not None:
+        view['reverse_of'] = reverse_of
+    return view
+
+
+def _reverse_view(plan):
+    changes = []
+    for row in plan:
+        before, after = row['before'], row['after']
+        target = ({'entity_id': before['entity_id']} if row['kind'] == 'entity'
+                  else {'device_id': row['identity']})
+        fields = {key: {'before': before[key], 'after': after[key]}
+                  for key in before if before[key] != after[key]}
+        changes.append({**target, 'fields': fields})
+    return {'entity_count': sum(row['kind'] == 'entity' for row in plan),
+            'device_count': sum(row['kind'] == 'device' for row in plan),
+            'changes': changes, 'migration_ready': False, 'family_complete': False,
+            'dependencies': {'coverage': [{'source': family, 'status': 'NOT_PERFORMED',
+                'reason': 'unqualified_core_dependency_rewrite_skipped', 'blockers': []}
+                for family in ('yaml', 'powercalc', 'energy', 'recorder')]}}
+
+
+async def prepare_reverse(hass, runtime, original_id, original_fingerprint, actor, version, guard, refresh):
+    async with runtime.operation_lock:
+        await refresh()
+        guard()
+        if not runtime.unqualified_ready or await runtime.journal.active():
+            raise Refused('unresolved_operation')
+        records = await runtime.unqualified_journal.all()
+        guard()
+        original = records.get(original_id)
+        if (original is None or original['state'] != 'applied'
+                or original['fingerprint'] != original_fingerprint or 'reverse_of' in original
+                or any(row['state'] != 'applied' or row.get('reverse_of') == original_id
+                       for row in records.values())):
+            raise Refused('reverse_unavailable')
+        plan = reverse_plan(original['plan'])
+        _check(_registries(hass), plan, 0, guard)
+        return _retain(hass, runtime, _reverse_view(plan), plan, actor, version, original_id)
+
 
 
 async def apply(hass, runtime, operation, digest, actor, version, confirmed, guard, refresh):
@@ -116,7 +159,7 @@ async def apply(hass, runtime, operation, digest, actor, version, confirmed, gua
         plan = review[2]
         regs = _registries(hass)
         _check(regs, plan, 0, guard)
-        await runtime.unqualified_journal.create_intent(operation, actor, version, plan, digest)
+        await runtime.unqualified_journal.create_intent(operation, actor, version, plan, digest, reverse_of=review[5])
         guard()
         # The durable intent may already exist even if this await fails. Never
         # retry it: subsequent requests have no retained review and are blocked.
@@ -140,7 +183,7 @@ async def apply(hass, runtime, operation, digest, actor, version, confirmed, gua
         state = await runtime.unqualified_journal.record_live_observation(operation, observed)
         guard()
         return {'operation_id': operation, 'fingerprint': digest, 'state': state,
-                'mode': 'unqualified_registry', 'migration_ready': False, 'family_complete': False,
+                'reverse_of': review[5], 'mode': 'unqualified_registry', 'migration_ready': False, 'family_complete': False,
                 'dependencies': {'coverage': [{'source': family, 'status': 'NOT_PERFORMED',
                     'reason': 'unqualified_core_dependency_rewrite_skipped', 'blockers': []}
                     for family in ('yaml', 'powercalc', 'energy', 'recorder')]}}

@@ -76,9 +76,9 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
     async def refresh(self):
         self.guard()
 
-    async def prepare(self):
+    async def prepare(self, names=None):
         return await self.execution.prepare(self.hass, self.runtime,
-            {'light.bed': 'light.room'}, {}, {}, 'admin', '2026.10.0', self.guard, self.refresh)
+            {'light.bed': 'light.room'}, names or {}, {}, 'admin', '2026.10.0', self.guard, self.refresh)
 
     async def apply(self, review, *, actor='admin', confirmed=True):
         return await self.execution.apply(self.hass, self.runtime, review['operation_id'],
@@ -101,6 +101,68 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.unqualified_ready = False
         await self.execution.verify_started(self.hass, self.runtime)
         self.assertEqual((await reopened.status(review['operation_id']))['state'], 'applied')
+
+    async def test_reverse_restores_none_and_cannot_repeat_after_restart(self):
+        review = await self.prepare({'light.bed': 'Room'})
+        await self.apply(review)
+        reopened = self.journal_class(self.disk, 'boot2')
+        await reopened.initialize()
+        self.runtime.unqualified_journal = reopened
+        await self.execution.verify_started(self.hass, self.runtime)
+        reverse = await self.execution.prepare_reverse(self.hass, self.runtime,
+            review['operation_id'], review['fingerprint'], 'admin', '2026.10.0', self.guard, self.refresh)
+        self.assertEqual(reverse['reverse_of'], review['operation_id'])
+        self.assertIsNone(reverse['changes'][0]['fields']['name']['after'])
+        with self.assertRaises(self.execution.Refused):
+            await self.apply(reverse, confirmed=False)
+        outcome = await self.apply(reverse)
+        self.assertEqual(outcome['state'], 'awaiting_restart_verification')
+        self.assertIsNone(self.entities.async_get('light.bed').name)
+        reopened_again = self.journal_class(self.disk, 'boot3')
+        await reopened_again.initialize()
+        self.runtime.unqualified_journal = reopened_again
+        await self.execution.verify_started(self.hass, self.runtime)
+        self.assertEqual((await reopened_again.status(reverse['operation_id']))['state'], 'applied')
+        self.assertEqual((await reopened_again.status(reverse['operation_id']))['reverse_of'], review['operation_id'])
+        with self.assertRaises(self.execution.Refused):
+            await self.execution.prepare_reverse(self.hass, self.runtime, review['operation_id'],
+                review['fingerprint'], 'admin', '2026.10.0', self.guard, self.refresh)
+
+    async def test_reverse_collision_after_intent_is_unknown_and_blocks_replay(self):
+        review = await self.prepare()
+        await self.apply(review)
+        reopened = self.journal_class(self.disk, 'boot2')
+        await reopened.initialize()
+        self.runtime.unqualified_journal = reopened
+        await self.execution.verify_started(self.hass, self.runtime)
+        reverse = await self.execution.prepare_reverse(self.hass, self.runtime,
+            review['operation_id'], review['fingerprint'], 'admin', '2026.10.0', self.guard, self.refresh)
+        self.disk.on_save = lambda: self.entities.rows.update({'light.bed':
+            SimpleNamespace(id='foreign', entity_id='light.bed', name=None)})
+        with self.assertRaises(self.execution.OutcomeUnknown):
+            await self.apply(reverse)
+        self.assertEqual(self.entities.calls, 1)
+        self.assertEqual((await reopened.status(reverse['operation_id']))['state'], 'unknown')
+        after_restart = self.journal_class(self.disk, 'boot3')
+        await after_restart.initialize()
+        self.runtime.unqualified_journal = after_restart
+        await self.execution.verify_started(self.hass, self.runtime)
+        with self.assertRaises(self.execution.Refused):
+            await self.execution.prepare_reverse(self.hass, self.runtime, review['operation_id'],
+                review['fingerprint'], 'admin', '2026.10.0', self.guard, self.refresh)
+
+    async def test_reverse_refuses_changed_identity_without_effect(self):
+        review = await self.prepare()
+        await self.apply(review)
+        reopened = self.journal_class(self.disk, 'boot2')
+        await reopened.initialize()
+        self.runtime.unqualified_journal = reopened
+        await self.execution.verify_started(self.hass, self.runtime)
+        self.entities.rows['light.room'].id = 'foreign'
+        with self.assertRaises(self.execution.Refused):
+            await self.execution.prepare_reverse(self.hass, self.runtime, review['operation_id'],
+                review['fingerprint'], 'admin', '2026.10.0', self.guard, self.refresh)
+        self.assertEqual(self.entities.calls, 1)
 
     async def test_collision_inserted_during_intent_fails_before_native_effect(self):
         review = await self.prepare()
@@ -146,7 +208,8 @@ class WebsocketFlowTest(unittest.TestCase):
                 from custom_components.ha_entity_renamer import websocket_api as api
                 from custom_components.ha_entity_renamer.unqualified_registry_journal import UnqualifiedRegistryJournal
                 async def flow():
-                    local = UnqualifiedRegistryJournal(Disk(), 'boot1')
+                    disk = Disk()
+                    local = UnqualifiedRegistryJournal(disk, 'boot1')
                     await local.initialize()
                     async def active():
                         return ()
@@ -162,7 +225,7 @@ class WebsocketFlowTest(unittest.TestCase):
                         pass
                     with patch.object(api, '_recovery_authority', return_value=(lambda: None, refresh)):
                         await api.ws_prepare(hass, connection, {'id': 1, 'entities': [
-                            {'entity_id': 'light.bed', 'new_entity_id': 'light.room'}]})
+                            {'entity_id': 'light.bed', 'new_entity_id': 'light.room', 'name': 'Room'}]})
                         self.assertEqual(sent[-1][0], 'result')
                         review = sent[-1][1]
                         binding = {'operation_id': review['operation_id'], 'fingerprint': review['fingerprint']}
@@ -177,6 +240,28 @@ class WebsocketFlowTest(unittest.TestCase):
                         await api.ws_apply(hass, connection, {'id': 5, **binding, 'confirm_unqualified': True})
                         self.assertEqual(sent[-1], ('error', 'apply_refused'))
                         self.assertEqual(entities.calls, 1)
+                        from custom_components.ha_entity_renamer.unqualified_registry_execution import verify_started
+                        restarted = UnqualifiedRegistryJournal(disk, 'boot2')
+                        await restarted.initialize()
+                        runtime.unqualified_journal = restarted
+                        runtime.unqualified_reviews = {}  # Browser/session state is gone.
+                        await verify_started(hass, runtime)
+                        await api.ws_unqualified_status(hass, connection, {'id': 6})
+                        history = sent[-1][1]['operations'][0]
+                        self.assertTrue(history['reverse_available'])
+                        self.assertEqual(history['state'], 'applied')
+                        await api.ws_unqualified_reverse_prepare(hass, connection, {'id': 7, **binding})
+                        reverse = sent[-1][1]
+                        self.assertEqual(reverse['reverse_of'], binding['operation_id'])
+                        self.assertIsNone(reverse['changes'][0]['fields']['name']['after'])
+                        reverse_binding = {'operation_id': reverse['operation_id'], 'fingerprint': reverse['fingerprint']}
+                        await api.ws_apply(hass, connection, {'id': 8, **reverse_binding, 'confirm_unqualified': True})
+                        self.assertEqual(sent[-1][1]['state'], 'awaiting_restart_verification')
+                        self.assertIsNone(entities.async_get('light.bed').name)
+                        await api.ws_unqualified_status(hass, connection, {'id': 9})
+                        history = sent[-1][1]['operations']
+                        self.assertEqual(len(history), 2)
+                        self.assertTrue(any(row['reverse_of'] == binding['operation_id'] for row in history))
                 asyncio.run(flow())
         finally:
             for key in list(sys.modules):

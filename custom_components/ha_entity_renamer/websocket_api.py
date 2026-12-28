@@ -28,6 +28,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_prepare)
     websocket_api.async_register_command(hass, ws_apply)
     websocket_api.async_register_command(hass, ws_unqualified_status)
+    websocket_api.async_register_command(hass, ws_unqualified_reverse_prepare)
     websocket_api.async_register_command(hass, ws_recovery_inspect)
     websocket_api.async_register_command(hass, ws_recovery_restore)
 
@@ -357,7 +358,7 @@ async def ws_apply(hass, connection, message):
             from .core_profile import status as core_status
             from .unqualified_registry_execution import apply
             version = core_status()
-            if not version['core_supported'] or version['core_qualified']:
+            if not version['core_supported']:
                 raise Refused('unqualified_version_changed')
             result = await apply(hass, runtime, message['operation_id'], message['fingerprint'],
                 actor_id, version['core_version'], message.get('confirm_unqualified') is True, guard, refresh)
@@ -393,6 +394,8 @@ async def ws_apply(hass, connection, message):
             'operation_id', 'fingerprint', 'state', 'migration_ready', 'family_complete')}
         if result.get('mode') == 'unqualified_registry':
             reply.update({'mode': result['mode'], 'dependencies': result['dependencies']})
+            if result.get('reverse_of') is not None:
+                reply['reverse_of'] = result['reverse_of']
         if result.get('reason') == POST_EFFECT_HISTORY_UNVERIFIED:
             reply['warning'] = POST_EFFECT_HISTORY_UNVERIFIED
         connection.send_result(message['id'], reply)
@@ -411,9 +414,18 @@ async def ws_unqualified_status(hass, connection, message):
     try:
         await refresh()
         rows = await runtime.unqualified_journal.all()
+        active = await runtime.journal.active()
         guard()
+        from .unqualified_registry_execution import _reverse_view
+        blocked = not runtime.unqualified_ready or bool(active) or any(row['state'] != 'applied' for row in rows.values())
+        reversed_ids = {row['reverse_of'] for row in rows.values() if 'reverse_of' in row}
         result = [{'operation_id': key, 'fingerprint': row['fingerprint'],
-                   'state': 'unknown' if row['state'] == 'intent' else row['state']}
+                   'state': 'unknown' if row['state'] == 'intent' else row['state'],
+                   'reverse_of': row.get('reverse_of'),
+                   'reverse_available': (not blocked and row['state'] == 'applied'
+                                         and 'reverse_of' not in row and key not in reversed_ids),
+                   'changes': _reverse_view(row['plan'])['changes'],
+                   'dependencies': _reverse_view(row['plan'])['dependencies']}
                   for key, row in sorted(rows.items())]
         connection.send_result(message['id'], {'operations': result,
             'startup_verification_complete': runtime.unqualified_ready})
@@ -421,6 +433,39 @@ async def ws_unqualified_status(hass, connection, message):
         connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
     except Exception:
         connection.send_error(message['id'], 'unavailable', 'Registry operation status is unavailable')
+
+
+@websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/unqualified/reverse_prepare',
+    vol.Required('operation_id'): vol.All(str, vol.Match(r'limited-[0-9a-f]{32}\Z')),
+    vol.Required('fingerprint'): vol.All(str, vol.Match(r'[0-9a-f]{64}\Z'))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_unqualified_reverse_prepare(hass, connection, message):
+    from . import Runtime
+    from .core_profile import status as core_status
+    from .unqualified_registry_execution import prepare_reverse, Refused
+    runtime = hass.data.get(DATA_RUNTIME)
+    if type(runtime) is not Runtime or not runtime.loaded or runtime.unloading:
+        connection.send_error(message['id'], 'unavailable', 'Entity Renamer backend is not loaded')
+        return
+    guard, refresh = _recovery_authority(hass, connection, runtime)
+    try:
+        await refresh()
+        version = core_status()
+        if not version['core_supported']:
+            raise Refused('unsupported_core')
+        result = await prepare_reverse(hass, runtime, message['operation_id'], message['fingerprint'],
+            connection.user.id, version['core_version'], guard, refresh)
+        guard()
+        connection.send_result(message['id'], result)
+    except PermissionError:
+        connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
+    except Refused:
+        connection.send_error(message['id'], 'reverse_refused',
+                              'The registry change cannot be reversed; check status')
+    except Exception:
+        connection.send_error(message['id'], 'reverse_unavailable',
+                              'The reverse review could not be verified')
 
 
 async def _read_recovery(hass, connection, message, *, action):
