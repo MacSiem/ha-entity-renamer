@@ -37,6 +37,7 @@ for(const lang of ['en','pl']) test('limited plan, explicit confirmation and wai
   assert.match(text,lang==='pl'?/Nie wykonano — zmień ręcznie/:/Not performed — change manually/);
   assert.equal(f.requests.filter(x=>x.type==='ha_entity_renamer/apply').length,0);
   f.card.shadowRoot.getElementById('applyMigration').click();
+  assert.match(f.card.shadowRoot.querySelector('.write-warning-backdrop').textContent, lang==='pl'?/Potwierdź zmianę tylko w rejestrze/:/Confirm the registry-only change/);
   assert.equal(f.requests.filter(x=>x.type==='ha_entity_renamer/apply').length,0);
   f.card.shadowRoot.getElementById('continueWriteWarning').click();await tick();await tick();
   const writes=f.requests.filter(x=>x.type==='ha_entity_renamer/apply');assert.equal(writes.length,1);assert.equal(writes[0].confirm_unqualified,true);
