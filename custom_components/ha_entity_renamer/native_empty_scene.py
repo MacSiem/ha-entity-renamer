@@ -29,6 +29,7 @@ class NativeEmptySceneFence:
         _need(type(hass) is HomeAssistant and __version__ in ('2025.6.0', '2026.10.2', '2026.10.4', '2026.11.0', '2026.11.1', '2026.12.0b3', '2026.12.3') + _CORE_12_BETAS)
         self.hass, self.thread = hass, threading.get_ident()
         self.changed, self.closed = False, False
+        self.changed_event = asyncio.Event()
         self.removers = []
         self._b2_proof = None
         if __version__ in _CORE_12_BETAS:
@@ -41,6 +42,7 @@ class NativeEmptySceneFence:
                     or any(str(data.get(key, '')).startswith('scene.')
                            for key in ('entity_id', 'old_entity_id'))):
                 self.changed = True
+                self.changed_event.set()
 
         try:
             for name in ('call_service', 'service_registered', 'service_removed',
@@ -110,6 +112,14 @@ class NativeEmptySceneFence:
                     if module in ('homeassistant.components.scene',
                                   'homeassistant.components.scene.services',
                                   'homeassistant.components.homeassistant.scene'):
+                        return True
+                    if (module in ('homeassistant.helpers.entity_platform',
+                                   'homeassistant.helpers.entity_component')
+                            and any(word in frame.f_code.co_name for word in
+                                    ('reset', 'add_entit', 'remove_entit', 'setup_platform'))
+                            and (frame.f_locals.get('domain') == 'scene'
+                                 or getattr(frame.f_locals.get('self'), 'domain', None) == 'scene'
+                                 or getattr(frame.f_locals.get('platform'), 'domain', None) == 'scene')):
                         return True
                     if module.startswith('homeassistant.'):
                         if any(isinstance(value, ServiceCall) and value.domain == 'scene'

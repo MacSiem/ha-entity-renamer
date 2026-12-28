@@ -347,7 +347,7 @@ async def _settle_yaml_discovery(hass):
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
 
-async def _await_restored_counters(observed, expected, changed, check, *, timeout=10):
+async def _await_restored_counters(observed, expected, changed, check, *, timeout=10, scene_changed=None):
     # Native platform discovery may temporarily prevent a full scene census.
     # Retry only that refusal, without writing or draining any foreign task.
     from .native_empty_scene import SceneWorkPending
@@ -365,10 +365,17 @@ async def _await_restored_counters(observed, expected, changed, check, *, timeou
                     return
                 changed.clear()
                 if set(observed) != expected:
-                    try:
-                        await asyncio.wait_for(changed.wait(), .01)
-                    except TimeoutError:
-                        pass
+                    if scene_changed is None:
+                        await changed.wait()
+                    else:
+                        waits = [asyncio.create_task(changed.wait()),
+                                 asyncio.create_task(scene_changed.wait())]
+                        try:
+                            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                        finally:
+                            for task in waits:
+                                task.cancel()
+                            await asyncio.gather(*waits, return_exceptions=True)
     except TimeoutError:
         _need(False, 'setup_restore_observation_incomplete')
 
@@ -981,7 +988,8 @@ class ControlledPowercalcHandoff:
             await _settle_yaml_discovery(self.hass)
             await template_ingress.settle()
             await _await_restored_counters(
-                restored, {row['after_id'] for row in handoff['population']}, restored_changed, self._scope)
+                restored, {row['after_id'] for row in handoff['population']}, restored_changed, self._scope,
+                scene_changed=self.root.scene_fence.changed_event)
             await template_ingress.settle()
             if self.entry_listeners is not None:
                 self.entry_listeners.verify_activated()
