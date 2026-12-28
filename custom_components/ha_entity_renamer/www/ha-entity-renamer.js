@@ -2230,8 +2230,8 @@ class HAEntityRenamer extends HTMLElement {
     return true;
   }
 
-  _deviceRows(device, filter=this._listFilters.devices) {
-    const query = this._searchQuery.trim().toLocaleLowerCase(this._hass?.language || this._lang);
+  _deviceRows(device, filter=this._listFilters.devices, search=this._searchQuery) {
+    const query = search.trim().toLocaleLowerCase(this._hass?.language || this._lang);
     const matchesDevice = this._getDeviceName(device).toLocaleLowerCase(this._hass?.language || this._lang).includes(query);
     return (device.unassigned ? this._entities.filter(entity => !entity.device_id) : this._deviceEntities[device.id] || []).filter(entity =>
       (matchesDevice || [entity.entity_id,entity.name,entity.original_name].some(value=>String(value||'').toLocaleLowerCase(this._hass?.language || this._lang).includes(query))) &&
@@ -2239,10 +2239,83 @@ class HAEntityRenamer extends HTMLElement {
     ).sort((a,b)=>this._listUi.compare(a.entity_id,b.entity_id));
   }
 
-  _getFilteredDevices() {
+  _getFilteredDevices(ignoreSearch=false) {
     const groups = [...this._devices];
     if (this._entities.some(entity => !entity.device_id)) groups.push({id: '__renamer_unassigned__', unassigned: true});
-    return groups.filter(device=>this._deviceRows(device).length).sort((a,b)=>this._compareDevices(a,b));
+    return groups.filter(device=>this._deviceRows(device, this._listFilters.devices, ignoreSearch ? '' : this._searchQuery).length).sort((a,b)=>this._compareDevices(a,b));
+  }
+
+  _buildDeviceSearchIndex() {
+    const root = this.shadowRoot, list = root.querySelector('.device-list');
+    if (!list) { this._deviceSearchIndex = null; return; }
+    const language = this._hass?.language || this._lang;
+    const normalize = value => String(value || '').toLocaleLowerCase(language);
+    const queued = new Set(this._renameQueue.map(row => row.oldId));
+    const automatic = new Map();
+    for (const row of this._automaticRows) if (!automatic.has(row.oldId)) automatic.set(row.oldId, row);
+    const unassigned = this._entities.filter(entity => !entity.device_id);
+    const nodes = new Map(Array.from(list.querySelectorAll('[data-device-group]'), node => [node.dataset.deviceGroup, node]));
+    const groups = [...this._devices, {id:'__renamer_unassigned__', unassigned:true}];
+    this._deviceSearchIndex = groups.map(device => {
+      const node = nodes.get(device.id), rows = new Map();
+      if (node) for (const row of node.querySelectorAll('[data-device-entity]')) rows.set(row.dataset.deviceEntity, row);
+      const deviceNew = this._listUi.isNew(device.created_at);
+      return {node, countNode:node?.querySelector('[data-device-count]'), count:null,
+        name:normalize(this._getDeviceName(device)), rows, entries:(device.unassigned ? unassigned : this._deviceEntities[device.id] || []).map(entity => ({
+          id:entity.entity_id, names:[entity.entity_id, entity.name, entity.original_name].map(normalize),
+          queued:queued.has(entity.entity_id), conflict:automatic.get(entity.entity_id)?.conflict === true,
+          isNew:deviceNew || this._listUi.isNew(entity.created_at)
+        }))};
+    });
+  }
+
+  _applyDeviceSearch() {
+    const root = this.shadowRoot, list = root.querySelector('.device-list');
+    if (!list || !this._deviceSearchIndex) return;
+    const query = this._searchQuery.trim().toLocaleLowerCase(this._hass?.language || this._lang);
+    const counts = {all:0, available:0, queued:0, conflicts:0, new:0};
+    const filter = this._listFilters.devices;
+    let visible = 0, allOpen = true;
+    for (const group of this._deviceSearchIndex) {
+      const deviceMatch = group.name.includes(query), found = new Set();
+      for (const entity of group.entries) {
+        if (!deviceMatch && !entity.names.some(value => value.includes(query))) continue;
+        counts.all++;
+        if (!entity.queued && !entity.conflict) counts.available++;
+        if (entity.queued) counts.queued++;
+        if (entity.conflict) counts.conflicts++;
+        if (entity.isNew) counts.new++;
+        if (filter === 'all' || filter === 'available' && !entity.queued && !entity.conflict || filter === 'queued' && entity.queued || filter === 'conflicts' && entity.conflict || filter === 'new' && entity.isNew) found.add(entity.id);
+      }
+      if (!group.node) continue;
+      const hidden = found.size === 0;
+      if (group.node.hidden !== hidden) group.node.hidden = hidden;
+      if (!hidden) {
+        visible++;
+        if (!this._expandedDevices.has(group.node.dataset.deviceGroup)) allOpen = false;
+        if (group.count !== found.size && group.countNode) group.countNode.textContent = this._registryCount(found.size, 'entity');
+        group.count = found.size;
+      }
+      for (const [id, row] of group.rows) {
+        const rowHidden = !found.has(id);
+        if (row.hidden !== rowHidden) row.hidden = rowHidden;
+      }
+    }
+    const empty = list.querySelector('[data-device-empty]');
+    if (empty && empty.hidden !== (visible !== 0)) empty.hidden = visible !== 0;
+    const labels = this._lang === 'pl' ? {all:'Wszystkie',available:'Do dodania',queued:'W kolejce',conflicts:'Konflikty',new:'Nowe'} : {all:'All',available:'To queue',queued:'In queue',conflicts:'Conflicts',new:'New'};
+    for (const button of root.querySelectorAll('.list-chips [data-list-scope="devices"]')) {
+      const key = button.dataset.listFilter, label = `${labels[key]} (${counts[key]})`;
+      if (button.textContent !== label) button.textContent = label;
+    }
+    const expand = root.querySelector('[data-expand-list]');
+    if (expand) {
+      const collapse = visible > 0 && allOpen;
+      expand.dataset.expandList = String(!collapse);
+      expand.textContent = this._lang === 'pl' ? (collapse ? 'Zwiń wszystkie' : 'Rozwiń wszystkie') : (collapse ? 'Collapse all' : 'Expand all');
+      expand.setAttribute('aria-expanded', String(collapse));
+      expand.disabled = visible === 0;
+    }
   }
 
   _visibleAutomaticRows(filter=this._listFilters.automatic) {
@@ -2285,7 +2358,7 @@ class HAEntityRenamer extends HTMLElement {
   _syncListExpansion() {
     const root=this.shadowRoot,button=root.querySelector('[data-expand-list]');
     if(!button)return;
-    const groups=Array.from(root.querySelectorAll(this._activeTab==='automatic'?'[data-auto-group]':'[data-device-id]'));
+    const groups=Array.from(root.querySelectorAll(this._activeTab==='automatic'?'[data-auto-group]':'.device-header[data-device-id]')).filter(group=>!group.closest('[hidden]'));
     const allOpen=groups.length>0&&groups.every(group=>this._activeTab==='automatic'?group.open:this._expandedDevices.has(group.dataset.deviceId));
     button.dataset.expandList=String(!allOpen);
     button.textContent=this._lang==='pl'?(allOpen?'Zwiń wszystkie':'Rozwiń wszystkie'):(allOpen?'Collapse all':'Expand all');
@@ -2797,7 +2870,7 @@ class HAEntityRenamer extends HTMLElement {
     const familyFocus=_rememberFamilyFocus(this), familyDrafts=_rememberFamilyDrafts(this);
     const familyRowFocus=_rememberFamilyRowFocus(this, [['.device-header[data-device-id]','data-device-id']]);
     this._exportDialog?.cancel();
-    const devices = this._getFilteredDevices();
+    const devices = this._getFilteredDevices(true);
     const queueCount = this._renameQueue.length + Object.keys(this._deviceRenameQueue).length;
     const t = this._t;
 
@@ -3093,6 +3166,7 @@ class HAEntityRenamer extends HTMLElement {
         .device-header { min-height:44px;min-width:44px; }
         .prefix-row input { min-width:44px;max-width:100%; }
         [data-er-body] { display:contents; }
+        .device-list [hidden] { display:none !important; }
         /* Follow the active Home Assistant theme; the Bento values are fallbacks. */
         :host {
           --bento-primary: var(--primary-color, #6366f1);
@@ -3151,7 +3225,8 @@ class HAEntityRenamer extends HTMLElement {
       this.shadowRoot.querySelectorAll('#applyPrefix,#executeRenames,#clearQueue,#analyzeImpact,#undoQueueRemoval,#applyDeviceName,#addAreaPrefix,#queueAllAutomatic,#queueEntityEdit,[data-auto-entity],[data-auto-device],[data-add-single],[data-remove-queue],[data-remove-dev-queue],[data-queue-reversal-current]').forEach(button => { button.disabled = true; });
     }
     for (const group of this.shadowRoot.querySelectorAll('[data-auto-group]')) group.open = openAutomaticDevices.has(group.dataset.autoGroup);
-    this._syncListExpansion();
+    if (this._activeTab === 'devices') { this._buildDeviceSearchIndex(); this._applyDeviceSearch(); }
+    else this._syncListExpansion();
     _restoreFamilyDrafts(this,familyDrafts);
     _bindFamilyNavigation(this,familyFocus);
     if (this._familyNavWidth > 0) this._syncHelpWidth(this._familyNavWidth);
@@ -4045,17 +4120,17 @@ class HAEntityRenamer extends HTMLElement {
         <button type="button" class="stat-card btn btn-outline" data-list-filter="new" data-list-scope="devices"><span class="num">${this._devices.filter(d=>this._listUi.isNew(d.created_at)).length}</span><span class="label">${this._lang==='pl'?'Nowe (7 dni)':'New (7 days)'}</span></button>
       </div>
       <div class="device-list">
-        ${devices.length === 0 ? `<div class="empty-state"><div class="icon">🔍</div>${t.noResults}</div>` :
-          devices.map(d => {
-            const ents = this._deviceRows(d);
+        <div class="empty-state" data-device-empty hidden><div class="icon">🔍</div>${t.noResults}</div>
+        ${devices.map(d => {
+            const ents = this._deviceRows(d, this._listFilters.devices, '');
             const isExpanded = this._expandedDevices.has(d.id);
             const isSelected = this._selectedDevice === d.id;
             return `
-            <div class="device-item ${isSelected ? 'selected' : ''}">
+            <div class="device-item ${isSelected ? 'selected' : ''}" data-device-group="${_esc(d.id)}">
               <button type="button" class="device-header" data-device-id="${_esc(d.id)}" role="button" tabindex="0" aria-expanded="${isExpanded}" aria-label="${_esc((this._lang === 'pl' ? 'Szczegóły urządzenia: ' : 'Device details: ') + this._getDeviceName(d))}">
                 <span class="device-expand ${isExpanded ? 'open' : ''}">▶</span>
                 <span class="device-name">${_esc(this._getDeviceName(d))}</span>${this._newBadge(d.created_at)}
-                <span class="device-meta">${this._registryCount(ents.length,'entity')} · ${(d.unassigned ? this._entities.filter(e=>!e.device_id) : this._deviceEntities[d.id]||[]).filter(e=>this._renameQueue.some(r=>r.oldId===e.entity_id)).length} ${t.inQueue.toLowerCase()}</span>
+                <span class="device-meta"><span data-device-count>${this._registryCount(ents.length,'entity')}</span> · ${(d.unassigned ? this._entities.filter(e=>!e.device_id) : this._deviceEntities[d.id]||[]).filter(e=>this._renameQueue.some(r=>r.oldId===e.entity_id)).length} ${t.inQueue.toLowerCase()}</span>
               </button>
               ${isExpanded ? `
               <div class="entity-list">
@@ -4063,7 +4138,7 @@ class HAEntityRenamer extends HTMLElement {
                   const domain = e.entity_id.split('.')[0];
                   const inQueue = this._renameQueue.some(r => r.oldId === e.entity_id);
                   return `
-                  <div class="entity-row">
+                  <div class="entity-row" data-device-entity="${_esc(e.entity_id)}">
                     <span class="entity-name">${_esc(e.name || e.original_name || '')}</span>
                     <span class="entity-domain">${_esc(domain)}</span>
                     <span class="entity-id">${_entityIdHtml(e.entity_id)}${this._listUi.isNew(d.created_at) ? '' : this._newBadge(e.created_at)}</span>
@@ -4232,10 +4307,7 @@ class HAEntityRenamer extends HTMLElement {
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         this._searchQuery = e.target.value;
-        this.render();
-        // Restore focus and cursor position
-        const el = this.shadowRoot.getElementById('searchInput');
-        if (el) { el.focus(); el.selectionStart = el.selectionEnd = e.target.selectionStart; }
+        this._applyDeviceSearch();
       });
     }
 

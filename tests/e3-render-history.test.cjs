@@ -24,6 +24,7 @@ test('search keeps one stylesheet node and replaces only the content', async () 
   try {
     const root = f.card.shadowRoot, style = root.querySelector('style[data-er-style]');
     assert.ok(style); assert.equal(root.querySelectorAll('style').length, 1);
+    root.getElementById('searchInput').focus();
     for (const ch of 'device 12') {
       const input = root.getElementById('searchInput');
       input.value += ch; input.dispatchEvent(new f.dom.window.Event('input'));
@@ -35,6 +36,76 @@ test('search keeps one stylesheet node and replaces only the content', async () 
     f.card.hass = { ...f.hass, language: 'pl' };
     assert.notEqual(root.querySelector('style[data-er-style]'), null);
   } finally { f.dom.window.close(); }
+});
+test('search filters existing groups and entities, keeps selection, counts and new data', async () => {
+  const entities = [
+    {entity_id:'sensor.alpha_temperature', device_id:'d0', unique_id:'a', name:'Temperature'},
+    {entity_id:'sensor.alpha_power', device_id:'d0', unique_id:'b', name:'Power'},
+    {entity_id:'sensor.beta_temperature', device_id:'d1', unique_id:'c', name:'Temperature'},
+    {entity_id:'sensor.orphan', device_id:null, unique_id:'d', name:'Orphan'},
+  ];
+  const f = await fixture({devices:2, entities});
+  try {
+    const root=f.card.shadowRoot;
+    f.card._expandedDevices.add('d0'); f.card._selectedDevice='d0'; f.card.render();
+    const field=root.getElementById('searchInput'), group=root.querySelector('[data-device-group="d0"]');
+    const alpha=group.querySelector('[data-device-entity="sensor.alpha_temperature"]');
+    field.focus(); field.value='power'; field.setSelectionRange(2, 4); field.dispatchEvent(new f.dom.window.Event('input'));
+    assert.equal(root.getElementById('searchInput'),field); assert.equal(root.activeElement,field);
+    assert.equal(field.selectionStart,2); assert.equal(field.selectionEnd,4);
+    assert.equal(root.querySelector('[data-device-group="d0"]'),group); assert.equal(group.hidden,false);
+    assert.equal(alpha.hidden,true); assert.equal(group.querySelector('[data-device-entity="sensor.alpha_power"]').hidden,false);
+    assert.equal(root.querySelector('[data-device-group="d1"]').hidden,true);
+    assert.match(group.querySelector('[data-device-count]').textContent,/1/);
+    assert.match(root.querySelector('.list-chips [data-list-filter="all"]').textContent,/\(1\)/);
+    assert.equal(f.card._selectedDevice,'d0'); assert.equal(f.card._expandedDevices.has('d0'),true);
+    field.value='nothing matches'; field.dispatchEvent(new f.dom.window.Event('input'));
+    assert.equal(root.querySelector('[data-device-empty]').hidden,false);
+    field.value=''; field.dispatchEvent(new f.dom.window.Event('input'));
+    assert.equal(root.querySelector('[data-device-empty]').hidden,true); assert.equal(alpha.hidden,false);
+    assert.equal(root.querySelector('[data-device-group="__renamer_unassigned__"]').hidden,false);
+    f.card._renameQueue=[{oldId:'sensor.alpha_power'}]; f.card._automaticRows=[{oldId:'sensor.beta_temperature',conflict:true}]; f.card.render();
+    const next=root.getElementById('searchInput'); next.value='temperature'; next.dispatchEvent(new f.dom.window.Event('input'));
+    assert.match(root.querySelector('.list-chips [data-list-filter="all"]').textContent,/\(2\)/);
+    assert.match(root.querySelector('.list-chips [data-list-filter="conflicts"]').textContent,/\(1\)/);
+    f.card._listFilters.devices='available'; f.card.render();
+    assert.equal(root.querySelector('[data-device-group="d1"]'),null);
+    assert.equal(root.querySelector('[data-device-group="d0"]').hidden,false);
+    f.card._entities.push({entity_id:'sensor.alpha_humidity',device_id:'d0',unique_id:'e',name:'Humidity'});
+    f.card._deviceEntities.d0.push(f.card._entities.at(-1)); f.card.render();
+    const after=root.getElementById('searchInput'); after.value='humidity'; after.dispatchEvent(new f.dom.window.Event('input'));
+    assert.equal(root.querySelector('[data-device-entity="sensor.alpha_humidity"]').hidden,false);
+    assert.equal(root.querySelector('[data-device-entity="sensor.alpha_temperature"]').hidden,true);
+  } finally { f.dom.window.close(); }
+});
+test('incremental search matches the existing filtered list and chip counts', async () => {
+  const entities = [
+    {entity_id:'sensor.alpha_temp',device_id:'d0',unique_id:'a',name:'Temp'},
+    {entity_id:'sensor.alpha_power',device_id:'d0',unique_id:'b',name:'Power'},
+    {entity_id:'sensor.beta_temp',device_id:'d1',unique_id:'c',name:'Temp'},
+    {entity_id:'sensor.orphan',device_id:null,unique_id:'d',name:'Orphan'},
+  ];
+  const f=await fixture({devices:2,entities});
+  try {
+    f.card._renameQueue=[{oldId:'sensor.alpha_power'}];
+    f.card._automaticRows=[{oldId:'sensor.beta_temp',conflict:true}];
+    const root=f.card.shadowRoot, filters=['all','available','queued','conflicts','new'];
+    for (const filter of filters) {
+      f.card._listFilters.devices=filter; f.card._searchQuery=''; f.card.render();
+      for (const query of ['temp','power','device 1','orphan','absent','']) {
+        const field=root.getElementById('searchInput');field.value=query;field.dispatchEvent(new f.dom.window.Event('input'));
+        const expected=f.card._getFilteredDevices().map(d=>d.id);
+        const visible=[...root.querySelectorAll('[data-device-group]')].filter(n=>!n.hidden).map(n=>n.dataset.deviceGroup);
+        assert.deepEqual(visible,Array.from(expected),`${filter}/${query}`);
+        for (const key of filters) {
+          const groups=[...f.card._devices,{id:'__renamer_unassigned__',unassigned:true}];
+          const count=groups.reduce((n,d)=>n+f.card._deviceRows(d,key).length,0);
+          assert.match(root.querySelector(`.list-chips [data-list-filter="${key}"]`).textContent,new RegExp(`\\(${count}\\)$`),`${filter}/${query}/${key}`);
+        }
+        assert.equal(root.querySelector('[data-device-empty]').hidden,expected.length>0);
+      }
+    }
+  } finally {f.dom.window.close();}
 });
 test('state updates do not read computed styles; a theme change does', async () => {
   const f = await fixture();
