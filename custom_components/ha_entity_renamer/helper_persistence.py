@@ -113,7 +113,28 @@ class NativeHelperPersistence:
                     raise PersistenceError('config_entries_changed_during_save')
                 return actual
 
-            task = asyncio.create_task(effect())
+            # Even an eager task factory must not run a guard before its exact
+            # task has been authorized by the owner.
+            gate = asyncio.get_running_loop().create_future()
+            async def gated_effect():
+                await gate
+                return await effect()
+            task = asyncio.create_task(gated_effect())
+            periodic = getattr(guard, '_controlled_periodic', None)
+            try:
+                if periodic is not None:
+                    from .powercalc_periodic_lease import PowercalcPeriodicLease
+                    if type(periodic) is not PowercalcPeriodicLease:
+                        raise PersistenceError('controlled_periodic_lease_required')
+                    periodic.allow_persistence_task(task)
+                gate.set_result(None)
+            except BaseException:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                raise
             cancelled = False
             try:
                 while not task.done():
@@ -128,3 +149,6 @@ class NativeHelperPersistence:
             except BaseException:
                 self.failed = True
                 raise
+            finally:
+                if periodic is not None:
+                    periodic.disallow_persistence_task(task)

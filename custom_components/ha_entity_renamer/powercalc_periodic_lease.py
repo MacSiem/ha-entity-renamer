@@ -68,6 +68,7 @@ class PowercalcPeriodicLease:
         preparation.controlled_composition = root.composition
         preparation.controlled_chain = root.chain
         preparation.controlled_used = False
+        preparation.controlled_effect_task = None
         return preparation
 
     @classmethod
@@ -111,7 +112,12 @@ class PowercalcPeriodicLease:
               'controlled_preparation_required')
         vendor = preparation.vendor
         def check():
-            _need(asyncio.current_task() is preparation.controlled_owner
+            current = asyncio.current_task()
+            delegated = (current is not None and current is preparation.controlled_effect_task
+                         and getattr(root, 'controlled_periodic', None) is not None
+                         and root.controlled_periodic.controlled_preparation is preparation)
+            _need((current is preparation.controlled_owner or delegated)
+                  and not preparation.controlled_owner.done()
                   and root.task is preparation.controlled_owner and root.bound and not root.closed
                   and root.chain is preparation.controlled_chain and root.chain.writable
                   and root.composition is preparation.controlled_composition
@@ -188,6 +194,7 @@ class PowercalcPeriodicLease:
         obj = object.__new__(cls)
         obj.phase, obj.scope, obj.hass, obj.tracker = phase, scope, hass, tracker
         obj.controlled_root, obj.owner_check = controlled_root, check
+        obj.controlled_preparation = preparation if controlled_root is not None else None
         obj.controlled_binding_check = (preparation.vendor.bindings if controlled_root is not None else None)
         obj.handle, obj.action, obj.store = handle, action, previous_store
         obj.callback, obj.args, obj.context = handle._callback, handle._args, handle._context.copy()
@@ -271,11 +278,30 @@ class PowercalcPeriodicLease:
         unchanged(self.refs, *self.proof[0])
         unchanged(self.vrefs, *self.proof[1])
 
+    def allow_persistence_task(self, task):
+        """Authorize only the exact shielded ConfigEntries flush task."""
+        preparation = self.controlled_preparation
+        _need(preparation is not None and asyncio.current_task() is self.owner
+              and getattr(self.controlled_root, 'controlled_periodic', None) is self
+              and preparation.controlled_effect_task is None
+              and type(task) is asyncio.Task and task.get_loop() is self.loop
+              and not task.done(), 'controlled_effect_task_required')
+        self.check()
+        preparation.controlled_effect_task = task
+
+    def disallow_persistence_task(self, task):
+        preparation = self.controlled_preparation
+        _need(asyncio.current_task() is self.owner and preparation is not None
+              and preparation.controlled_effect_task is task and task.done(),
+              'controlled_effect_task_changed')
+        preparation.controlled_effect_task = None
+
     def release(self):
         """Restore this exact timer only if no foreign operation touched it."""
         from homeassistant.core import CoreState
         _need(asyncio.current_task() is self.owner and asyncio.get_running_loop() is self.loop
-              and not self.closed, 'owner_release_required')
+              and not self.closed and (self.controlled_preparation is None
+              or self.controlled_preparation.controlled_effect_task is None), 'owner_release_required')
         self.closed = True
         monitor = sys.monitoring
         valid = (not self.poisoned and (self.controlled_root is not None or not self.scope.live)

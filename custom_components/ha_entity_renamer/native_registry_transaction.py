@@ -212,6 +212,8 @@ class ReceiptedRegistryTransactionAdapter(RegistryTransactionAdapter):
         def guard():
             self.guard()
             caller_guard()
+        if self._controlled_handoff is not None:
+            guard._controlled_periodic = self._controlled_handoff.root.controlled_periodic
         context = await self._durable_context(guard)
         context.require_effect(step, direction)
         change = self._change(step)

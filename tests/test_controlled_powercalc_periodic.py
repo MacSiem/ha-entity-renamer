@@ -93,7 +93,7 @@ class ControlledPeriodicReleaseTests(unittest.IsolatedAsyncioTestCase):
                 tracker=self.tracker, handle=self.original, action=self.action, store=self.store,
                 tool=self.tool, proof=(((), ()), ((), ())), refs=(), vrefs=(),
                 deadline=self.deadline, callback=self.callback, args=(), context=self.context,
-                controlled_binding_check=lambda: None).items():
+                controlled_binding_check=lambda: None, controlled_preparation=None).items():
             setattr(self.lease, name, value)
         def refused():
             raise Refused('transaction_revoked')
@@ -129,3 +129,64 @@ class ControlledPeriodicReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.tracker._timer_handle, foreign)
         self.assertFalse(foreign.cancelled())
         self.assertTrue(any('release uncertain' in note for note in caught.exception.__notes__))
+
+    async def test_real_flush_permits_only_shielded_effect_and_revokes_on_failure(self):
+        import asyncio
+        import types
+        from custom_components.ha_entity_renamer.helper_persistence import NativeHelperPersistence
+        from custom_components.ha_entity_renamer.powercalc_periodic_lease import _PeriodicPreparation
+        root = object.__new__(NativeTemplateStateServer)
+        root.task, root.bound, root.closed = asyncio.current_task(), True, False
+        root.chain = types.SimpleNamespace(writable=True)
+        root.composition, root.powercalc_population = object(), object()
+        root.hass, root._scope = self.hass, lambda: None
+        root.hass.loop = self.loop
+        self.lease.owner, self.lease.controlled_root = root.task, root
+        root.controlled_periodic = self.lease
+        prep = _PeriodicPreparation(self.hass, object(), (), (), (((), ()), ((), ())))
+        prep.controlled_root, prep.controlled_owner, prep.controlled_used = root, root.task, False
+        prep.controlled_chain, prep.controlled_composition = root.chain, root.composition
+        prep.controlled_population, prep.controlled_effect_task = root.powercalc_population, None
+        prep.vendor = types.SimpleNamespace(bindings=lambda: None, classes={'PreviousStateStore': type(self.store)})
+        with patch.object(PowercalcPeriodicLease, '_acquire_native', side_effect=lambda *a, **k: a[5]):
+            owner_check = PowercalcPeriodicLease.acquire_controlled(root, prep, guard=lambda: None)
+        self.lease.owner_check, self.lease.controlled_preparation = owner_check, prep
+        expected = {'identity': {'entry_id': 'one'}}
+        persistence = object.__new__(NativeHelperPersistence)
+        persistence.lock, persistence.failed = asyncio.Lock(), False
+        persistence._identity = lambda: None
+        persistence.document = lambda: expected
+        persistence.manager = types.SimpleNamespace(_data_to_save=lambda: expected)
+        persistence.hass = object()
+        persistence.store = types.SimpleNamespace(_write_lock=asyncio.Lock())
+        persistence.read = AsyncMock(return_value=expected)
+        seen = []
+        def guard():
+            self.lease.check()
+            seen.append(asyncio.current_task())
+        guard._controlled_periodic = self.lease
+        async def save(_):
+            async def foreign():
+                with self.assertRaisesRegex(Refused, 'controlled_owner_changed'):
+                    guard()
+            await asyncio.create_task(foreign())
+        persistence.store.async_save = save
+        with patch('custom_components.ha_entity_renamer.helper_persistence.read_entry', return_value=expected):
+            self.assertEqual(await persistence.flush(expected, guard), expected)
+            self.assertTrue(any(task is not root.task for task in seen))
+            self.assertIsNone(prep.controlled_effect_task)
+            async def slow(_):
+                await asyncio.sleep(0.01)
+            persistence.store.async_save = slow
+            self.loop.call_soon(root.task.cancel)
+            with self.assertRaises(asyncio.CancelledError):
+                await persistence.flush(expected, guard)
+            self.assertIsNone(prep.controlled_effect_task)
+            persistence.failed = False
+            async def failed(_):
+                raise ValueError('save failed')
+            persistence.store.async_save = failed
+            with self.assertRaisesRegex(ValueError, 'save failed'):
+                await persistence.flush(expected, guard)
+            self.assertIsNone(prep.controlled_effect_task)
+        self.lease.release()
