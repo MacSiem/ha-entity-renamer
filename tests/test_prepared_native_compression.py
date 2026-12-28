@@ -197,7 +197,7 @@ class SourceCompressionTests(unittest.IsolatedAsyncioTestCase):
         composition = source_composition(baseline)
         mod = importlib.import_module(fixtures.PACKAGE + '.native_template_composition')
         encoded = mod.encode_composition(composition, baseline)
-        encoded['synthetic_padding'] = 'Q' * 20000
+        encoded['synthetic_padding'] = ['Q' * 7000] * 3
         with patch.object(mod, 'encode_composition', return_value=encoded), \
              patch.object(mod, 'decode_composition', side_effect=lambda payload, _baseline: payload), \
              patch.object(prepared, '_MAX_BYTES', 10000):
@@ -214,11 +214,28 @@ class SourceCompressionTests(unittest.IsolatedAsyncioTestCase):
                 bad, badref = await self.persist_payload(payload, baseline)
                 with self.assertRaises(ValueError):
                     bad.resolve_composition(badref)
+            malformed = dict(encoded, bad_string='X' * 10001)
+            payload = dict(saved, composition_codec=base64.b64encode(zlib.compress(json_bytes(malformed))).decode())
+            bad, badref = await self.persist_payload(payload, baseline)
+            with self.assertRaises(ValueError):
+                bad.resolve_composition(badref)
             with patch.object(prepared, '_MAX_COMPOSITION_BYTES', 100):
                 with self.assertRaises(ValueError):
                     reopened.resolve_composition(ref)
                 with self.assertRaises(ValueError):
                     await store.create_native_inputs('excessive', baseline, composition=composition)
+
+    async def test_compressed_composition_preserves_input_string_limit(self):
+        baseline = source_baseline()
+        composition = source_composition(baseline)
+        mod = importlib.import_module(fixtures.PACKAGE + '.native_template_composition')
+        encoded = mod.encode_composition(composition, baseline)
+        encoded['too_long'] = 'X' * 10001
+        with patch.object(mod, 'encode_composition', return_value=encoded), \
+             patch.object(prepared, '_MAX_BYTES', 10000):
+            store = await self.fresh()
+            with self.assertRaises(ValueError):
+                await store.create_native_inputs('invalid', baseline, composition=composition)
 
     async def test_small_old_schema1_and_schema2_bytes_digests_exact(self):
         baseline = source_baseline()

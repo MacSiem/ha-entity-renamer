@@ -63,6 +63,19 @@ def decode(value):
     return result
 
 
+def _composition_bytes(value):
+    """Apply the same input traversal as ordinary prepared payloads, with a bounded expansion."""
+    from .reference_planner import Context, Consumer, Limits, plan_references
+    checked = plan_references(value, {}, Context(Consumer.AUTOMATION, ()),
+                              limits=Limits(max_string_length=_MAX_BYTES)).value
+    raw = json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    if len(raw) > _MAX_COMPOSITION_BYTES:
+        raise ValueError('composition_size_limit')
+    if json.dumps(checked, sort_keys=True, separators=(',', ':'), allow_nan=False).encode() != raw:
+        raise ValueError('composition_canonical_mismatch')
+    return raw
+
+
 def _native_payload(baseline, composition):
     """Pure codec work on detached inputs; no Store or Home Assistant access."""
     from .native_input_baseline import encode_baseline
@@ -73,16 +86,15 @@ def _native_payload(baseline, composition):
     if composition is not None:
         from .native_template_composition import encode_composition
         payload.update(schema=2, composition=encode_composition(composition, baseline))
-    if len(json.dumps(payload, sort_keys=True, separators=(',', ':'),
-                      allow_nan=False).encode()) > _MAX_BYTES:
+    size = len(json.dumps(payload, sort_keys=True, separators=(',', ':'),
+                          allow_nan=False).encode())
+    if size > _MAX_BYTES:
         payload.update(schema=3, encoding='zlib+base64',
                        codec=base64.b64encode(zlib.compress(raw)).decode('ascii'))
-    if composition is not None and len(json.dumps(payload, sort_keys=True, separators=(',', ':'),
-                                                   allow_nan=False).encode()) > _MAX_BYTES:
-        composition_raw = json.dumps(payload.pop('composition'), sort_keys=True,
-                                     separators=(',', ':'), allow_nan=False).encode()
-        if len(composition_raw) > _MAX_COMPOSITION_BYTES:
-            raise ValueError('composition_size_limit')
+        size = len(json.dumps(payload, sort_keys=True, separators=(',', ':'),
+                              allow_nan=False).encode()) if composition is not None else 0
+    if composition is not None and size > _MAX_BYTES:
+        composition_raw = _composition_bytes(payload.pop('composition'))
         payload.update(schema=4, composition_codec=base64.b64encode(zlib.compress(composition_raw)).decode('ascii'))
     return payload, native_digest
 
@@ -211,8 +223,7 @@ class PreparedStore:
                 raise ValueError()
             from .persistence import _pairs, _constant
             composition = json.loads(expanded, object_pairs_hook=_pairs, parse_constant=_constant)
-            if (type(composition) is not dict or json.dumps(composition, sort_keys=True,
-                    separators=(',', ':'), allow_nan=False).encode() != expanded):
+            if type(composition) is not dict or _composition_bytes(composition) != expanded:
                 raise ValueError()
             payload = {**payload, 'composition': composition}
         baseline = decode_baseline(raw)
