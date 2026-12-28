@@ -239,7 +239,8 @@ async def ws_prepare(hass, connection, message):
         connection.send_error(message['id'], 'unavailable', 'Entity Renamer backend is not loaded')
         return
     from .core_profile import status as core_status
-    if not core_status()['core_supported']:
+    version_status = core_status()
+    if not version_status['core_supported']:
         # Below the minimum no native profile exists; refuse before any review.
         connection.send_error(message['id'], 'unsupported_core_version',
             'This Home Assistant version is not supported by Entity Renamer. Nothing was changed')
@@ -248,8 +249,19 @@ async def ws_prepare(hass, connection, message):
     try:
         await refresh()
         mapping, names, devices = _ordinary_selection(message)
-        result = await runtime.native_yaml_prepare(hass, mapping, entity_names=names,
-            device_names=devices, actor_id=connection.user.id, guard=guard, refresh=refresh)
+        if not version_status['core_qualified']:
+            # This preview has no operation ID and cannot authorize apply.  It
+            # uses only public live registry lookups, not a borrowed profile's
+            # storage schema or dependency migration machinery.
+            from homeassistant.helpers import entity_registry, device_registry
+            from .unqualified_registry_preview import preview
+            async with runtime.operation_lock:
+                await refresh()
+                result = preview(entity_registry.async_get(hass), device_registry.async_get(hass),
+                                 mapping, names, devices, guard)
+        else:
+            result = await runtime.native_yaml_prepare(hass, mapping, entity_names=names,
+                device_names=devices, actor_id=connection.user.id, guard=guard, refresh=refresh)
         # No additional await after the native source/history fence. This checks
         # the actual backing AuthStore user and Runtime synchronously.
         guard()
@@ -309,6 +321,11 @@ async def ws_prepare(hass, connection, message):
         }.get(str(error), ('unsupported_selection', 'This selection cannot be verified for migration'))
         connection.send_error(message['id'], code, text)
     except Exception as error:
+        from .unqualified_registry_preview import PreviewRefused
+        if type(error) is PreviewRefused:
+            connection.send_error(message['id'], 'registry_preview_refused',
+                                  'The registry selection cannot be reviewed; nothing was changed')
+            return
         _log_prepare_failure(error)
         if type(error) is ValueError and error.args in (
                 ('powercalc_core_inventory_layout_unsupported',),
