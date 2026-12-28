@@ -1,4 +1,4 @@
-const SOURCE="ha-entity-renamer.js";
+const SOURCE="custom_components/ha_entity_renamer/www/ha-entity-renamer.js";
 const TAG="ha-entity-renamer";
 const NAV=".tabs";
 const ATTR="data-tab";
@@ -24,8 +24,9 @@ test('tab arrows and Home/End navigate with one selected tab and retain keyboard
   assert.equal(root.querySelectorAll('[role=tab][aria-selected=true]').length,1);
  }finally{f.card.remove();f.dom.window.close();}
 });
-function fixture(){
+function fixture(noAnimationFrame=false){
  const dom=new JSDOM('<body><button id="outside">Outside</button></body>',{runScripts:'outside-only',pretendToBeVisual:true,url:'http://synthetic.invalid/',virtualConsole:new VirtualConsole()});
+ if(noAnimationFrame) delete dom.window.requestAnimationFrame;
  const observers=[];
  dom.window.ResizeObserver=class{constructor(callback){this.callback=callback;this.targets=new Set();observers.push(this);}observe(target){this.targets.add(target);}disconnect(){this.targets.clear();}};
  dom.window.eval(readFileSync(SOURCE,'utf8'));
@@ -111,4 +112,34 @@ test('device headers support Enter and Space through original expand/select beha
   f.card._lang='pl';f.card.render();assert.equal(f.card.shadowRoot.activeElement,header());assert.match(header().getAttribute('aria-label'),/Synthetic device/);
   header().dispatchEvent(new f.dom.window.KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));assert.equal(f.card._selectedDevice,null);assert.equal(header().getAttribute('aria-expanded'),'false');assert.equal(f.card.shadowRoot.activeElement,header());assert.equal(f.calls.length,0);
  }finally{f.card.remove();f.dom.window.close()}
+});
+
+test('after repaint the active tab is brought into view using the fresh navigation layout',async()=>{
+ const f=fixture();try{
+  const card=f.card,win=f.dom.window,proto=win.HTMLElement.prototype,original=proto.getBoundingClientRect;
+  proto.getBoundingClientRect=function(){if(this.matches?.('.tabs'))return {left:0,right:300,width:300};if(this.matches?.('[data-tab="log"]')){let x=380-(this.parentElement.scrollLeft||0);return {left:x,right:x+80,width:80}};return original.call(this)};
+  f.native().find(b=>b.getAttribute(ATTR)==='log').click();
+  const nav=card.shadowRoot.querySelector(NAV);nav.scrollLeft=0; // layout resets the new element after the synchronous pass
+  await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+  assert.equal(card.shadowRoot.querySelector(NAV),nav);assert.ok(nav.scrollLeft>=160,'active tab must be visible after layout');
+  proto.getBoundingClientRect=original;
+ }finally{f.card.remove();f.dom.window.close();}
+});
+
+test('navigation remains usable when requestAnimationFrame is unavailable',()=>{
+ const f=fixture(true);try {
+  assert.equal(typeof f.dom.window.requestAnimationFrame,'undefined');
+  f.native().find(b=>b.getAttribute(ATTR)==='log').click();
+  assert.equal(f.card[STATE],'log');
+  assert.equal(f.native().find(b=>b.getAttribute(ATTR)==='log').getAttribute('aria-selected'),'true');
+  f.card.render();assert.equal(f.card[STATE],'log');
+ } finally {f.card.remove();f.dom.window.close();}
+});
+
+test('background render preserves the navigation viewport before correcting visibility',()=>{
+ const f=fixture();try {
+  const card=f.card, first=card.shadowRoot.querySelector('.tabs');
+  first.scrollLeft=87;card.render();
+  assert.equal(card.shadowRoot.querySelector('.tabs').scrollLeft,87);
+ } finally {f.dom.window.close();}
 });
