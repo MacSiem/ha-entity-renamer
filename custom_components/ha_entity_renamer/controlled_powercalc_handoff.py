@@ -408,6 +408,9 @@ class ControlledPowercalcHandoff:
 
     def _scope(self):
         self.root._scope()
+        periodic = getattr(self.root, 'controlled_periodic', None)
+        _need(periodic is not None, 'periodic_owner_required')
+        periodic.check()
         _need(self.root.chain is self.chain and self.chain.writable and not self.root.closed,
               'original_chain_changed')
 

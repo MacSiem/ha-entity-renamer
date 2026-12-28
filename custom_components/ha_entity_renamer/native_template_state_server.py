@@ -101,7 +101,25 @@ from .native_template_prefix_recovery import acknowledged_registry_prefix as _ac
 
 
 class NativeTemplateStateServer(NativeTemplateYAMLServer):
+    async def _controlled_periodic_call(self, action):
+        if type(self.composition) is not ControlledPowercalcComposition:
+            return await action()
+        from .powercalc_periodic_lease import PowercalcPeriodicLease
+        prepared = await PowercalcPeriodicLease.prepare_controlled(self, guard=self._scope)
+        periodic = PowercalcPeriodicLease.acquire_controlled(self, prepared, guard=self._scope)
+        self.controlled_periodic = periodic
+        try:
+            return await action()
+        finally:
+            try:
+                periodic.release()
+            finally:
+                self.controlled_periodic = None
+
     async def apply(self):
+        return await self._controlled_periodic_call(self._apply_with_lifecycle)
+
+    async def _apply_with_lifecycle(self):
         if (type(self.composition) is ExternalStateComposition
                 and not self.composition.controlled_reload
                 and getattr(self, 'homekit_yaml_binding', None) is None):
@@ -149,6 +167,9 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
         return await HomeKitLifecycleDriver(self).apply()
 
     async def rollback(self):
+        return await self._controlled_periodic_call(self._rollback_with_lifecycle)
+
+    async def _rollback_with_lifecycle(self):
         self._scope()
         if 'homekit' in self.receipt.changed_domains:
             raise Refused('homekit_native_rollback_lifecycle_required')

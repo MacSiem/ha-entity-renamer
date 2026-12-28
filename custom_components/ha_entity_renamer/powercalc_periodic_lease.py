@@ -35,16 +35,45 @@ class PowercalcPeriodicLease:
 
     @classmethod
     async def prepare(cls, lease, *, guard):
-        from homeassistant.helpers import event
         from .powercalc_activation_lease import PowercalcActivationLease
         from .powercalc_source_binding import PowercalcVendor
-        from .yaml_validation import _settled_executor
         _need(cls is PowercalcPeriodicLease and type(lease) is PowercalcActivationLease
               and callable(guard), 'live_lease_required')
         lease._task_check()
         lease.check()
-        hass = lease.hass
-        vendor = PowercalcVendor(hass, with_profiles=True)
+        return await cls._prepare_native(lease.hass, PowercalcVendor(lease.hass, with_profiles=True),
+                                         lambda: (lease._task_check(), lease.check()), guard)
+
+    @classmethod
+    async def prepare_controlled(cls, root, *, guard):
+        from .native_template_state_server import NativeTemplateStateServer
+        from .controlled_powercalc_composition import ControlledPowercalcComposition
+        from .controlled_powercalc_population import PowercalcPopulation
+        from .powercalc_source_binding import PowercalcVendor
+        _need(cls is PowercalcPeriodicLease and type(root) is NativeTemplateStateServer
+              and type(root.composition) is ControlledPowercalcComposition
+              and type(root.powercalc_population) is PowercalcPopulation
+              and callable(guard), 'controlled_owner_required')
+        owner = asyncio.current_task()
+        def check():
+            _need(owner is root.task and asyncio.current_task() is owner and root.bound
+                  and not root.closed and root.chain.writable, 'controlled_owner_changed')
+            root._scope()
+        check()
+        vendor = PowercalcVendor(root.hass, with_profiles=True)
+        preparation = await cls._prepare_native(root.hass, vendor, check, guard)
+        preparation.controlled_root, preparation.controlled_owner = root, owner
+        preparation.vendor = vendor
+        preparation.controlled_population = root.powercalc_population
+        preparation.controlled_composition = root.composition
+        preparation.controlled_chain = root.chain
+        preparation.controlled_used = False
+        return preparation
+
+    @classmethod
+    async def _prepare_native(cls, hass, vendor, check, guard):
+        from homeassistant.helpers import event
+        from .yaml_validation import _settled_executor
         previous_cls = vendor.classes['PreviousStateStore']
         refs = ((event._TrackTimeInterval, '_schedule_timer'),
                 (event._TrackTimeInterval, '_interval_listener'),
@@ -56,27 +85,59 @@ class PowercalcPeriodicLease:
                     prove_methods(vendor.root, _pins(vendor.vendor_version), vrefs))
         proof = await _settled_executor(hass, prove)
         _guard(guard)
-        lease._task_check()
-        lease.check()
+        check()
+        vendor.bindings()
         return _PeriodicPreparation(hass, previous_cls, refs, vrefs, proof)
 
     @classmethod
     def acquire(cls, phase, preparation, *, guard):
-        from homeassistant.core import CoreState
-        from homeassistant.helpers import event
         from .powercalc_phase_session import PowercalcPhaseSession
         _need(cls is PowercalcPeriodicLease and type(phase) is PowercalcPhaseSession
               and type(preparation) is _PeriodicPreparation and callable(guard),
               'live_phase_required')
         phase.check()
         scope, hass = phase.scope, phase.lease.hass
-        previous_cls = scope.vendor.classes['PreviousStateStore']
+        return cls._acquire_native(hass, scope.vendor.classes['PreviousStateStore'],
+            scope.previous_store, preparation, guard, phase.check, phase=phase, scope=scope)
+
+    @classmethod
+    def acquire_controlled(cls, root, preparation, *, guard):
+        from .native_template_state_server import NativeTemplateStateServer
+        _need(cls is PowercalcPeriodicLease and type(root) is NativeTemplateStateServer
+              and type(preparation) is _PeriodicPreparation and callable(guard)
+              and getattr(preparation, 'controlled_root', None) is root
+              and getattr(preparation, 'controlled_owner', None) is asyncio.current_task()
+              and preparation.controlled_used is False,
+              'controlled_preparation_required')
+        vendor = preparation.vendor
+        def check():
+            _need(asyncio.current_task() is preparation.controlled_owner
+                  and root.task is preparation.controlled_owner and root.bound and not root.closed
+                  and root.chain is preparation.controlled_chain and root.chain.writable
+                  and root.composition is preparation.controlled_composition
+                  and root.powercalc_population is preparation.controlled_population
+                  and root.hass is preparation.hass,
+                  'controlled_owner_changed')
+            root._scope()
+            vendor.bindings()
+        check()
+        store = root.hass.data.get('powercalc_group_storage')
+        _need(type(store) is vendor.classes['PreviousStateStore'], 'controlled_store_changed')
+        preparation.controlled_used = True
+        return cls._acquire_native(root.hass, vendor.classes['PreviousStateStore'], store,
+            preparation, guard, check, controlled_root=root)
+
+    @classmethod
+    def _acquire_native(cls, hass, previous_cls, previous_store, preparation, guard, check,
+                        *, phase=None, scope=None, controlled_root=None):
+        from homeassistant.core import CoreState
+        from homeassistant.helpers import event
         refs, vrefs, proof = preparation.refs, preparation.vrefs, preparation.proof
         _need(preparation.hass is hass and preparation.previous_cls is previous_cls,
               'prepared_native_binding_changed')
         unchanged(refs, *proof[0])
         unchanged(vrefs, *proof[1])
-        _need(hass.state is CoreState.running and scope.previous_store.hass is hass,
+        _need(hass.state is CoreState.running and previous_store.hass is hass,
               'running_store_required')
         method = previous_cls.async_setup_dump
         codes = [code for code in method.__code__.co_consts
@@ -95,7 +156,7 @@ class PowercalcPeriodicLease:
                 continue
             cells = dict(zip(action.__code__.co_freevars,
                              (cell.cell_contents for cell in action.__closure__ or ()), strict=True))
-            if cells.get('self') is not scope.previous_store:
+            if cells.get('self') is not previous_store:
                 continue
             if tracker._timer_handle is handle and not handle.cancelled():
                 trackers.append((tracker, handle))
@@ -115,18 +176,19 @@ class PowercalcPeriodicLease:
               and getattr(handle._callback, '__func__', None) is event._TrackTimeInterval._interval_listener
               and handle._args == (tracker._track_job,) and math.isfinite(handle.when()),
               'native_interval_binding_changed')
-        store = scope.previous_store.store
+        store = previous_store.store
         _need(not store._write_lock.locked() and store._data is None and store._delay_handle is None,
               'native_store_writer_busy')
         for task in asyncio.all_tasks(hass.loop):
             coro = task.get_coro()
             if (not task.done() and getattr(coro, 'cr_code', None) is code
                     and getattr(coro, 'cr_frame', None) is not None
-                    and coro.cr_frame.f_locals.get('self') is scope.previous_store):
+                    and coro.cr_frame.f_locals.get('self') is previous_store):
                 raise Refused('powercalc_periodic_dump_in_flight')
         obj = object.__new__(cls)
         obj.phase, obj.scope, obj.hass, obj.tracker = phase, scope, hass, tracker
-        obj.handle, obj.action, obj.store = handle, action, scope.previous_store
+        obj.controlled_root, obj.owner_check = controlled_root, check
+        obj.handle, obj.action, obj.store = handle, action, previous_store
         obj.callback, obj.args, obj.context = handle._callback, handle._args, handle._context.copy()
         obj.deadline, obj.refs, obj.vrefs, obj.proof = handle.when(), refs, vrefs, proof
         obj.owner, obj.loop, obj.poisoned, obj.closed = asyncio.current_task(), hass.loop, False, False
@@ -146,7 +208,7 @@ class PowercalcPeriodicLease:
                 monitor.set_local_events(obj.tool, native_code, monitor.events.PY_START)
             # No await between the in-flight census and this exact native timer.
             _guard(guard)
-            phase.check()
+            check()
             _need(tracker._timer_handle is handle and not handle.cancelled(), 'interval_changed')
             handle.cancel()
             obj.check()
@@ -193,7 +255,8 @@ class PowercalcPeriodicLease:
         monitor = sys.monitoring
         _need(not self.closed and not self.poisoned and self.owner is not None and not self.owner.done()
               and asyncio.get_running_loop() is self.loop and self.hass.loop is self.loop
-              and self.hass.state is CoreState.running and self.phase.scope is self.scope
+              and self.hass.state is CoreState.running
+              and (self.controlled_root is not None or self.phase.scope is self.scope)
               and self.hass.data.get('powercalc_group_storage') is self.store
               and self.tracker.hass is self.hass and self.tracker.action is self.action
               and self.tracker._run_job.target is self.action
@@ -202,6 +265,8 @@ class PowercalcPeriodicLease:
               and monitor.get_events(self.tool) == 0
               and all(monitor.get_local_events(self.tool, code) == monitor.events.PY_START
                       for code in self.proof[0][1]), 'live_interval_changed')
+        if self.controlled_root is not None:
+            self.owner_check()
         unchanged(self.refs, *self.proof[0])
         unchanged(self.vrefs, *self.proof[1])
 
@@ -212,7 +277,8 @@ class PowercalcPeriodicLease:
               and not self.closed, 'owner_release_required')
         self.closed = True
         monitor = sys.monitoring
-        valid = (not self.poisoned and not self.scope.live and self.hass.state is CoreState.running
+        valid = (not self.poisoned and (self.controlled_root is not None or not self.scope.live)
+                 and self.hass.state is CoreState.running
                  and self.tracker._timer_handle is self.handle and self.handle.cancelled()
                  and self.tracker.hass is self.hass and self.tracker.action is self.action
                  and self.tracker._run_job.target is self.action
@@ -224,6 +290,8 @@ class PowercalcPeriodicLease:
         if monitor.get_tool(self.tool) == 'renamer.powercalc_periodic':
             self._close_monitor()
         _need(valid, 'interval_release_uncertain')
+        if self.controlled_root is not None:
+            self.owner_check()
         unchanged(self.refs, *self.proof[0])
         unchanged(self.vrefs, *self.proof[1])
         # A deadline elapsed during migration is deliberately scheduled in the
