@@ -75,6 +75,8 @@ class RetainedPowercalcOriginalTests(unittest.TestCase):
             chain.baseline.receipt = chain.original_receipt
             chain.original_receipt.value = ('receipt', -0.0, True)
             chain.preparations.plans['original']['payload']['composition'] = {'number': -0.0}
+            from custom_components.ha_entity_renamer.prepared import canonical_digest
+            chain.plan.native_inputs = ('original', canonical_digest(chain.preparations.plans['original']['payload']), 'baseline')
             chain._powercalc_preparation_snapshot = tuple(
                 (key, _freeze_json(value)) for key, value in chain.preparations.plans.items())
             server = SimpleNamespace(chain=chain, plan=chain.plan, preparations=chain.preparations,
@@ -90,9 +92,7 @@ class RetainedPowercalcOriginalTests(unittest.TestCase):
                     raise Refused('retained changed')
             return {'number': -0.0}, check
 
-        with patch('custom_components.ha_entity_renamer.native_template_yaml_server.canonical_digest',
-                   return_value='digest'), \
-             patch('custom_components.ha_entity_renamer.native_template_state_composition.retain_state_composition',
+        with patch('custom_components.ha_entity_renamer.native_template_state_composition.retain_state_composition',
                    side_effect=retain), \
              patch('custom_components.ha_entity_renamer.native_template_state_yaml._receipt_values',
                    lambda x: x.value):
