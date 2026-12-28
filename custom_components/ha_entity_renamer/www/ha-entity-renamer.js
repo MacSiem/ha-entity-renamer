@@ -3321,14 +3321,18 @@ class HAEntityRenamer extends HTMLElement {
           || !this._sameReadSession(session, this._readSession()) || !this._renameAuthorityAvailable()) return;
       const valid = row => row && /^[A-Za-z0-9_-]{1,80}$/.test(row.operation_id || '')
         && /^[0-9a-f]{64}$/.test(row.fingerprint || '');
-      const regular = ordinary.status === 'fulfilled' && Array.isArray(ordinary.value?.operations)
-        ? ordinary.value.operations.filter(row => valid(row) && typeof row.status === 'string') : [];
-      const partial = limited.status === 'fulfilled' && Array.isArray(limited.value?.operations)
-        ? limited.value.operations.filter(row => valid(row) && /^limited-[0-9a-f]{32}$/.test(row.operation_id)
-          && ['applied', 'awaiting_restart_verification', 'unknown'].includes(row.state))
-          .map(row => ({operation_id: row.operation_id, fingerprint: row.fingerprint, status: row.state, limited: true})) : [];
-      if (ordinary.status !== 'fulfilled' && limited.status !== 'fulfilled') throw new Error('invalid_inventory');
-      inventory.entries = [...regular, ...partial];
+      const collect = (response, validate, project) => {
+        if (response.status !== 'fulfilled') return {entries: [], issue: 'unavailable'};
+        if (!Array.isArray(response.value?.operations)) return {entries: [], issue: 'invalid'};
+        const entries = response.value.operations.filter(validate);
+        return {entries: entries.map(project), issue: entries.length === response.value.operations.length ? null : 'invalid'};
+      };
+      const regular = collect(ordinary, row => valid(row) && typeof row.status === 'string', row => row);
+      const partial = collect(limited, row => valid(row) && /^limited-[0-9a-f]{32}$/.test(row.operation_id)
+        && ['applied', 'awaiting_restart_verification', 'unknown'].includes(row.state),
+        row => ({operation_id: row.operation_id, fingerprint: row.fingerprint, status: row.state, limited: true}));
+      inventory.issues = {ordinary: regular.issue, limited: partial.issue};
+      inventory.entries = [...regular.entries, ...partial.entries];
     } catch (_) { if (this._recoveryInventory === inventory) inventory.failed = true; }
     finally {
       if (this._recoveryInventory === inventory && epoch === this._authorityEpoch) {
@@ -3373,7 +3377,9 @@ class HAEntityRenamer extends HTMLElement {
       <button type="button" class="btn btn-outline" id="findMigrationRecovery" ${inventory?.busy || !this._renameAuthorityAvailable() ? 'disabled' : ''}>${this._migrationText('Find previous operations', 'Znajdź poprzednie operacje')}</button>
       ${inventory?.busy ? `<p role="status">${this._migrationText('Reading server inventory…', 'Odczytywanie listy serwera…')}</p>` : ''}
       ${inventory?.failed ? `<p role="status">${this._migrationText('Server inventory unavailable.', 'Lista serwera jest niedostępna.')}</p>` : ''}
-      ${inventory?.entries ? `<p>${this._migrationText('Select an operation to inspect. Inventory does not prove success or permit a restore.', 'Wybierz operację do inspekcji. Lista nie potwierdza sukcesu ani prawa do wycofania.')}</p>${inventory.entries.map((row,index) => `<button type="button" class="btn btn-outline" data-recovery-index="${index}">${_esc(row.operation_id)} — ${_esc(row.status)}</button>`).join('')}` : ''}
+      ${inventory?.issues?.ordinary ? `<p role="status">${inventory.issues.ordinary === 'invalid' ? this._migrationText('Ordinary operation history contains invalid data; the list is incomplete.', 'Historia zwykłych operacji zawiera nieprawidłowe dane; lista jest niepełna.') : this._migrationText('Ordinary operation history is unavailable; the list is incomplete.', 'Historia zwykłych operacji jest niedostępna; lista jest niepełna.')}</p>` : ''}
+      ${inventory?.issues?.limited ? `<p role="status">${inventory.issues.limited === 'invalid' ? this._migrationText('Registry-only operation history contains invalid data; the list is incomplete.', 'Historia operacji w samym rejestrze zawiera nieprawidłowe dane; lista jest niepełna.') : this._migrationText('Registry-only operation history is unavailable; the list is incomplete.', 'Historia operacji w samym rejestrze jest niedostępna; lista jest niepełna.')}</p>` : ''}
+      ${inventory?.entries?.length ? `<p>${this._migrationText('Select an operation to inspect. Inventory does not prove success or permit a restore.', 'Wybierz operację do inspekcji. Lista nie potwierdza sukcesu ani prawa do wycofania.')}</p>${inventory.entries.map((row,index) => `<button type="button" class="btn btn-outline" data-recovery-index="${index}">${_esc(row.operation_id)} — ${_esc(row.status)}</button>`).join('')}` : inventory?.entries && !inventory.issues?.ordinary && !inventory.issues?.limited ? `<p role="status">${this._migrationText('No previous operations found.', 'Nie znaleziono poprzednich operacji.')}</p>` : ''}
     </section>`;
   }
 

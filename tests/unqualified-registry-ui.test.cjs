@@ -65,3 +65,40 @@ test('malformed limited review cannot authorize a write',async t=>{
   const f=fixture(t);await tick();f.review.dependencies.coverage=coverage.slice(1);f.card._renameQueue=[{oldId:'light.bed',newId:'light.room'}];f.card._showRenameConfirmation();await f.card._prepareMigration();
   assert.equal(f.card._migration.stage,'refused');assert.equal(f.card.shadowRoot.getElementById('applyMigration'),null);
 });
+
+for (const language of ['en', 'pl']) {
+  for (const failed of ['ordinary', 'limited']) test(`partial recovery inventory ${failed} unavailable ${language}`, async t => {
+    const f=fixture(t,language); await tick();
+    const original=f.hass.callWS;
+    f.hass.callWS=async m => {
+      if (m.type === (failed === 'ordinary' ? 'ha_entity_renamer/status' : 'ha_entity_renamer/unqualified/status')) throw Error('offline');
+      if (m.type === 'ha_entity_renamer/status') return {operations:[{operation_id:'ordinary_op',fingerprint:fp,status:'unknown'}]};
+      return original(m);
+    };
+    await f.card._findMigrationRecovery();
+    const section=f.card.shadowRoot.querySelector('section[aria-label*="operac"], section[aria-label*="operations"]');
+    assert.match(section.textContent,language === 'pl' ? /lista jest niepełna/ : /list is incomplete/);
+    assert.match(section.textContent,failed === 'ordinary' ? /limited-/ : /ordinary_op/);
+    assert.doesNotMatch(section.textContent,language === 'pl' ? /Nie znaleziono poprzednich/ : /No previous operations found/);
+  });
+  test(`invalid history keeps valid rows and reports invalid data ${language}`, async t => {
+    const f=fixture(t,language); await tick(); const original=f.hass.callWS;
+    f.hass.callWS=async m => m.type === 'ha_entity_renamer/status'
+      ? {operations:[{operation_id:'ordinary_op',fingerprint:fp,status:'unknown'}, {operation_id:'bad'}]} : original(m);
+    await f.card._findMigrationRecovery();
+    const text=f.card.shadowRoot.textContent;
+    assert.match(text,language === 'pl' ? /nieprawidłowe dane/ : /invalid data/);
+    assert.match(text,/ordinary_op/); assert.match(text,/limited-/);
+  });
+  test(`malformed history response is not empty success ${language}`, async t => {
+    const f=fixture(t,language); await tick(); f.setReturned(false); const original=f.hass.callWS;
+    f.hass.callWS=async m => m.type === 'ha_entity_renamer/status' ? {operations:null} : original(m);
+    await f.card._findMigrationRecovery(); const text=f.card.shadowRoot.textContent;
+    assert.match(text,language === 'pl' ? /nieprawidłowe dane/ : /invalid data/);
+    assert.doesNotMatch(text,language === 'pl' ? /Nie znaleziono poprzednich/ : /No previous operations found/);
+  });
+  test(`complete empty history is explicit ${language}`, async t => {
+    const f=fixture(t,language); await tick(); f.setReturned(false); await f.card._findMigrationRecovery();
+    assert.match(f.card.shadowRoot.textContent,language === 'pl' ? /Nie znaleziono poprzednich operacji/ : /No previous operations found/);
+  });
+}
