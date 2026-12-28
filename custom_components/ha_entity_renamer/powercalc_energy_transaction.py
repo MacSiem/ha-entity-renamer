@@ -120,6 +120,8 @@ class ReceiptedPowercalcEnergyAdapter(EnergyTransactionAdapter):
         old_value, new_value = ((change.before.value, change.after) if direction == 'forward'
                                 else (change.after, change.before.value))
         check = lambda: (self._scope(), guard()) and None
+        if self.controlled:
+            check._controlled_periodic = self.lifecycle.root.controlled_periodic
         cost_before = await self.native.observe_generated_costs(old_value, new_value, check)
         intent = await self.chain.begin_powercalc_energy(context, before, energy_before, cost_before)
         if not self.controlled:

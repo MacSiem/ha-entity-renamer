@@ -279,7 +279,7 @@ class PowercalcPeriodicLease:
         unchanged(self.vrefs, *self.proof[1])
 
     def allow_persistence_task(self, task):
-        """Authorize only the exact shielded ConfigEntries flush task."""
+        """Authorize only the exact shielded native effect task."""
         preparation = self.controlled_preparation
         _need(preparation is not None and asyncio.current_task() is self.owner
               and getattr(self.controlled_root, 'controlled_periodic', None) is self

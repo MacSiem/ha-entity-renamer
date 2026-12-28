@@ -334,7 +334,28 @@ class NativeEnergy:
                     raise PersistenceError('energy_write_not_confirmed')
                 self.last_generated_cost_effect = tuple(effects)
 
-            task = asyncio.create_task(effect())
+            # Register the exact shielded task before it can enter the guard,
+            # including when the event loop uses an eager task factory.
+            gate = asyncio.get_running_loop().create_future()
+            async def gated_effect():
+                await gate
+                return await effect()
+            task = asyncio.create_task(gated_effect())
+            periodic = getattr(guard, '_controlled_periodic', None)
+            try:
+                if periodic is not None:
+                    from .powercalc_periodic_lease import PowercalcPeriodicLease
+                    if type(periodic) is not PowercalcPeriodicLease:
+                        raise PersistenceError('controlled_periodic_lease_required')
+                    periodic.allow_persistence_task(task)
+                gate.set_result(None)
+            except BaseException:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                raise
             cancelled = False
             try:
                 while not task.done():
@@ -348,6 +369,9 @@ class NativeEnergy:
             except BaseException:
                 self._failed = True
                 raise
+            finally:
+                if periodic is not None:
+                    periodic.disallow_persistence_task(task)
 
     async def verify(self, expected_revision):
         async with self._lock:

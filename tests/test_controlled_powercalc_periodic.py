@@ -190,3 +190,69 @@ class ControlledPeriodicReleaseTests(unittest.IsolatedAsyncioTestCase):
                 await persistence.flush(expected, guard)
             self.assertIsNone(prep.controlled_effect_task)
         self.lease.release()
+
+    async def test_real_energy_forward_and_inverse_guard_the_exact_effect_task(self):
+        import asyncio
+        import types
+        from custom_components.ha_entity_renamer.energy_native import NativeEnergy, EnergySnapshot, PreparedEnergy, revision
+        from custom_components.ha_entity_renamer.powercalc_periodic_lease import _PeriodicPreparation
+        root = object.__new__(NativeTemplateStateServer)
+        root.task, root.bound, root.closed = asyncio.current_task(), True, False
+        root.chain = types.SimpleNamespace(writable=True)
+        root.composition, root.powercalc_population = object(), object()
+        root.hass, root._scope = self.hass, lambda: None
+        root.hass.loop = self.loop
+        self.lease.owner, self.lease.controlled_root = root.task, root
+        root.controlled_periodic = self.lease
+        prep = _PeriodicPreparation(self.hass, object(), (), (), (((), ()), ((), ())))
+        prep.controlled_root, prep.controlled_owner, prep.controlled_used = root, root.task, False
+        prep.controlled_chain, prep.controlled_composition = root.chain, root.composition
+        prep.controlled_population, prep.controlled_effect_task = root.powercalc_population, None
+        prep.vendor = types.SimpleNamespace(bindings=lambda: None, classes={'PreviousStateStore': type(self.store)})
+        with patch.object(PowercalcPeriodicLease, '_acquire_native', side_effect=lambda *a, **k: a[5]):
+            owner_check = PowercalcPeriodicLease.acquire_controlled(root, prep, guard=lambda: None)
+        self.lease.owner_check, self.lease.controlled_preparation = owner_check, prep
+        energy = object.__new__(NativeEnergy)
+        energy._lock, energy._failed, energy._b3 = asyncio.Lock(), False, False
+        energy.allow_generated_costs, energy.hass = False, self.hass
+        first = {'energy_sources': [], 'device_consumption': [{'stat_consumption': 'sensor.old'}]}
+        second = {'energy_sources': [], 'device_consumption': [{'stat_consumption': 'sensor.new'}]}
+        manager = types.SimpleNamespace(data=first)
+        energy.manager, energy._settled = manager, lambda: None
+        async def read():
+            return EnergySnapshot(manager.data, revision(manager.data), None)
+        energy.read = read
+        seen = []
+        def guard():
+            self.lease.check()
+            seen.append(asyncio.current_task())
+        guard._controlled_periodic = self.lease
+        async def update(value):
+            async def foreign():
+                with self.assertRaisesRegex(Refused, 'controlled_owner_changed'):
+                    guard()
+            await asyncio.create_task(foreign())
+            manager.data = value
+        manager.async_update = update
+        energy._store = types.SimpleNamespace(async_save=AsyncMock())
+        for target in (second, first):
+            before = await read()
+            await energy.write(PreparedEnergy(before, target, revision(target)), guard)
+            self.assertEqual(manager.data, target)
+            self.assertIsNone(prep.controlled_effect_task)
+        self.assertTrue(any(task is not root.task for task in seen))
+        async def revoke(value):
+            root.chain.writable = False
+            manager.data = value
+        manager.async_update = revoke
+        with self.assertRaisesRegex(Refused, 'controlled_owner_changed'):
+            await energy.write(PreparedEnergy(await read(), second, revision(second)), guard)
+        self.assertIsNone(prep.controlled_effect_task)
+        root.chain.writable, energy._failed, manager.data = True, False, first
+        async def fail(value):
+            raise ValueError('energy update failed')
+        manager.async_update = fail
+        with self.assertRaisesRegex(ValueError, 'energy update failed'):
+            await energy.write(PreparedEnergy(await read(), second, revision(second)), guard)
+        self.assertIsNone(prep.controlled_effect_task)
+        self.lease.release()
