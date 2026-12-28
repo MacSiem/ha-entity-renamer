@@ -115,6 +115,7 @@ class ReceiptedHelperAdapterTests(unittest.IsolatedAsyncioTestCase):
         chain = h.f['chain']
         handoff = object.__new__(handoff_module.ControlledPowercalcHandoff)
         handoff.chain, handoff.receipt, handoff.setup_reference = chain, ('receipt', 'digest'), None
+        handoff.root = SimpleNamespace(controlled_periodic=None)
         adapter = entry_module.ControlledEntryReceiptAdapter(
             h.helper, chain, h.observe, h.log.load, h.guard,
             full_verify=h.final_verify, full_verify_rollback=h.final_verify)

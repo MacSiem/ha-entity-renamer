@@ -8,6 +8,7 @@ class HomeKitServerGuardTests(unittest.IsolatedAsyncioTestCase):
     async def test_scope_checked_before_unsupported_rollback(self):
         root = object.__new__(NativeTemplateStateServer)
         root.receipt = SimpleNamespace(changed_domains=('homekit',))
+        root.composition = None
         events=[]
         root._scope = lambda: events.append('scope')
         with self.assertRaisesRegex(Refused, 'homekit_native_rollback_lifecycle_required'):
