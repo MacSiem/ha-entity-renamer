@@ -135,3 +135,11 @@ test('navigation remains usable when requestAnimationFrame is unavailable',()=>{
   f.card.render();assert.equal(f.card[STATE],'log');
  } finally {f.card.remove();f.dom.window.close();}
 });
+
+test('background render preserves the navigation viewport before correcting visibility',()=>{
+ const f=fixture();try {
+  const card=f.card, first=card.shadowRoot.querySelector('.tabs');
+  first.scrollLeft=87;card.render();
+  assert.equal(card.shadowRoot.querySelector('.tabs').scrollLeft,87);
+ } finally {f.dom.window.close();}
+});

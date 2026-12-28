@@ -3173,7 +3173,12 @@ class HAEntityRenamer extends HTMLElement {
       style = root.firstElementChild; container = root.lastElementChild;
       style.textContent = css; this._paintedCss = css;
     }
+    // The navigation element is replaced with the body. Preserve its viewport
+    // before rebinding and correcting the active tab, including background renders.
+    const navigationScroll = root.querySelector(FAMILY_NAV)?.scrollLeft;
     container.innerHTML = body;
+    const navigation = root.querySelector(FAMILY_NAV);
+    if (navigation && navigationScroll !== undefined) navigation.scrollLeft = navigationScroll;
   }
 
   _showEntityEditor(oldId) {
