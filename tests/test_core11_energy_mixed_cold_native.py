@@ -494,8 +494,8 @@ class MixedPhase(PowercalcColdPhase):
                 seam['removed'][row.registry_id] = (str(exact), last)
             return payload
 
-        def installed(hass, population):
-            observed, stop = watch(hass, population)
+        def installed(hass, population, changed=None):
+            observed, stop = watch(hass, population, changed)
             targets = {row['after_id']: row['uuid'] for row in population}
 
             @callback

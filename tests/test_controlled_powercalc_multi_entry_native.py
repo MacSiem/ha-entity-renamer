@@ -191,8 +191,8 @@ class ControlledMultiEntryTests(ControlledActualGraphTests):
                 for c in args[1].counters if c.kind == 'group'})
             return values
 
-        def capture_watch(hass_arg, population):
-            values, stop = observe_watch(hass_arg, population)
+        def capture_watch(hass_arg, population, changed=None):
+            values, stop = observe_watch(hass_arg, population, changed)
             by_name = {row['after_id']: next(uid for uid, value in uuids.items()
                                            if value == row['uuid']) for row in population}
             events = {}

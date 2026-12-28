@@ -1322,8 +1322,8 @@ class ControlledPowercalcPublicNativeTests(cold.PowercalcColdPhase):
             removed_snapshots.append(values)
             pss_snapshots.append(pss_values)
             return result
-        def capture_publications(hass_arg, population):
-            values, stop = original_watch(hass_arg, population)
+        def capture_publications(hass_arg, population, changed=None):
+            values, stop = original_watch(hass_arg, population, changed)
             restored_publications.append(values)
             store = hass_arg.data['powercalc_group_storage']
             pss_handoffs.append({row['uuid']: {
