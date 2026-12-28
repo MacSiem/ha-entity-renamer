@@ -118,3 +118,84 @@ class ControlledYamlDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError('owner changed')
         with self.assertRaisesRegex(RuntimeError, 'owner changed'):
             await _await_restored_counters({}, {'sensor.fixed'}, asyncio.Event(), refuse)
+
+
+class SceneDiscoveryWaitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_transient_discovery_settles_before_completion(self):
+        import asyncio
+        from custom_components.ha_entity_renamer.native_empty_scene import SceneWorkPending
+        from custom_components.ha_entity_renamer.controlled_powercalc_handoff import _await_restored_counters
+        busy = True
+        checks = []
+        def check():
+            checks.append(busy)
+            if busy:
+                raise SceneWorkPending('native_empty_scene_unverified')
+        async def settle():
+            nonlocal busy
+            await asyncio.sleep(.03)
+            busy = False
+        task = asyncio.create_task(settle())
+        await _await_restored_counters({'sensor.x': {}}, {'sensor.x'}, asyncio.Event(), check, timeout=.5)
+        await task
+        self.assertEqual(checks[-1], False)
+        self.assertIn(True, checks)
+
+    async def test_scene_change_during_discovery_refuses(self):
+        import asyncio
+        from custom_components.ha_entity_renamer.native_empty_scene import SceneWorkPending
+        from custom_components.ha_entity_renamer.transaction import Refused
+        from custom_components.ha_entity_renamer.controlled_powercalc_handoff import _await_restored_counters
+        changed = False
+        def check():
+            if changed:
+                raise Refused('scene changed')
+            raise SceneWorkPending('native_empty_scene_unverified')
+        async def alter():
+            nonlocal changed
+            await asyncio.sleep(.03)
+            changed = True
+        task = asyncio.create_task(alter())
+        with self.assertRaisesRegex(Refused, 'scene changed'):
+            await _await_restored_counters({}, {'sensor.x'}, asyncio.Event(), check, timeout=.5)
+        await task
+
+    async def test_never_settling_discovery_refuses_at_deadline(self):
+        import asyncio
+        from custom_components.ha_entity_renamer.native_empty_scene import SceneWorkPending
+        from custom_components.ha_entity_renamer.transaction import Refused
+        from custom_components.ha_entity_renamer.controlled_powercalc_handoff import _await_restored_counters
+        def check():
+            raise SceneWorkPending('native_empty_scene_unverified')
+        with self.assertRaisesRegex(Refused, 'setup_restore_observation_incomplete'):
+            await _await_restored_counters({}, {'sensor.x'}, asyncio.Event(), check, timeout=.05)
+
+    async def test_sensor_setup_is_a_full_census_barrier(self):
+        import asyncio
+        import sys
+        import types
+        from unittest.mock import patch
+        from custom_components.ha_entity_renamer.native_empty_scene import NativeEmptySceneFence, SceneWorkPending
+        homeassistant = types.ModuleType('homeassistant')
+        homeassistant.__path__ = []
+        core = types.ModuleType('homeassistant.core')
+        core.ServiceCall = type('ServiceCall', (), {})
+        namespace = {'__name__': 'homeassistant.helpers.entity_component'}
+        exec('async def async_setup_platform(self, gate, ready):\n ready.set()\n await gate.wait()', namespace)
+        sensor = types.SimpleNamespace(domain='sensor')
+        gate, ready = asyncio.Event(), asyncio.Event()
+        hass = types.SimpleNamespace(loop=asyncio.get_running_loop())
+        fence = object.__new__(NativeEmptySceneFence)
+        fence.hass = hass
+        with patch.dict(sys.modules, {'homeassistant': homeassistant, 'homeassistant.core': core}):
+            task = asyncio.create_task(namespace['async_setup_platform'](sensor, gate, ready), name='platform loaded sensor')
+            try:
+                await ready.wait()
+                with self.assertRaises(SceneWorkPending):
+                    fence._pending()
+                gate.set()
+                await task
+                self.assertFalse(fence._pending())
+            finally:
+                gate.set()
+                await asyncio.gather(task, return_exceptions=True)

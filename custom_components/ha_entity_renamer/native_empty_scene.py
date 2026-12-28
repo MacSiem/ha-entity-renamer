@@ -13,6 +13,10 @@ from .transaction import Refused
 _CORE_12_BETAS = ('2026.12.0b2', '2026.12.0b3', '2026.12.3')
 
 
+class SceneWorkPending(Refused):
+    """A full scene census is blocked by native platform work."""
+
+
 def _need(value):
     if not value:
         raise Refused('native_empty_scene_unverified')
@@ -94,8 +98,6 @@ class NativeEmptySceneFence:
     def _pending(self):
         from homeassistant.core import ServiceCall
         from .yaml_runtime_observer import _pending_native_work
-        if _pending_native_work(self.hass, ('scene',)):
-            return True
         for task in asyncio.all_tasks(self.hass.loop):
             if task is asyncio.current_task() or task.done():
                 continue
@@ -117,6 +119,8 @@ class NativeEmptySceneFence:
                             return True
                 node = (getattr(node, 'cr_await', None) or getattr(node, 'gi_yieldfrom', None)
                         or getattr(node, 'ag_await', None))
+        if _pending_native_work(self.hass, ('scene',)):
+            raise SceneWorkPending('native_empty_scene_unverified')
         return False
 
     def _sample(self):

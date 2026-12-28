@@ -347,17 +347,28 @@ async def _settle_yaml_discovery(hass):
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
 
-async def _await_restored_counters(observed, expected, changed, check):
-    # Wait only for publications already validated by the owned counter watch.
-    # Never drain HA or await a discovery task belonging to another operation.
+async def _await_restored_counters(observed, expected, changed, check, *, timeout=10):
+    # Native platform discovery may temporarily prevent a full scene census.
+    # Retry only that refusal, without writing or draining any foreign task.
+    from .native_empty_scene import SceneWorkPending
     try:
-        async with asyncio.timeout(10):
-            while set(observed) != expected:
-                check()
+        async with asyncio.timeout(timeout):
+            while True:
+                try:
+                    check()
+                except SceneWorkPending:
+                    # Recheck the scene latch and all pending work while waiting;
+                    # the same deadline also bounds the counter publications.
+                    await asyncio.sleep(.01)
+                    continue
+                if set(observed) == expected:
+                    return
                 changed.clear()
                 if set(observed) != expected:
-                    await changed.wait()
-            check()
+                    try:
+                        await asyncio.wait_for(changed.wait(), .01)
+                    except TimeoutError:
+                        pass
     except TimeoutError:
         _need(False, 'setup_restore_observation_incomplete')
 
