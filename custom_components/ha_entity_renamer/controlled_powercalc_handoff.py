@@ -347,7 +347,22 @@ async def _settle_yaml_discovery(hass):
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
 
-def _watch_restored_counters(hass, population):
+async def _await_restored_counters(observed, expected, changed, check):
+    # Wait only for publications already validated by the owned counter watch.
+    # Never drain HA or await a discovery task belonging to another operation.
+    try:
+        async with asyncio.timeout(10):
+            while set(observed) != expected:
+                check()
+                changed.clear()
+                if set(observed) != expected:
+                    await changed.wait()
+            check()
+    except TimeoutError:
+        _need(False, 'setup_restore_observation_incomplete')
+
+
+def _watch_restored_counters(hass, population, changed=None):
     """Capture the first native state publication after a qualified setup."""
     from decimal import Decimal
     from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -380,6 +395,8 @@ def _watch_restored_counters(hass, population):
             return
         observed[name] = {'uuid': row['uuid'], 'entity_id': name, 'kind': row['kind'],
                           'value': str(value), 'last_valid': None if last is None else str(last)}
+        if changed is not None:
+            changed.set()
     return observed, hass.bus.async_listen(EVENT_STATE_CHANGED, state_changed)
 
 
@@ -944,12 +961,16 @@ class ControlledPowercalcHandoff:
         check()
         from .controlled_powercalc_setup_receipts import validate_handoff
         handoff = validate_handoff(self.chain, list(self.receipt), self.direction)
-        restored, stop_watch = _watch_restored_counters(self.hass, handoff['population'])
+        restored_changed = asyncio.Event()
+        restored, stop_watch = _watch_restored_counters(self.hass, handoff['population'], restored_changed)
         from .native_template_powercalc_ingress import PowercalcTemplateIngress
         template_ingress = PowercalcTemplateIngress.install(self)
         try:
             await self.hass.services.async_call('powercalc', 'reload', {}, blocking=True, context=service_context)
             await _settle_yaml_discovery(self.hass)
+            await template_ingress.settle()
+            await _await_restored_counters(
+                restored, {row['after_id'] for row in handoff['population']}, restored_changed, self._scope)
             await template_ingress.settle()
             if self.entry_listeners is not None:
                 self.entry_listeners.verify_activated()

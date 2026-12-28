@@ -79,3 +79,42 @@ class ControlledPowercalcHandoffTests(unittest.TestCase):
         self.assertTrue(_powercalc_group_suggested_move(before, after))
         self.assertFalse(_powercalc_group_suggested_move(before, dict(after, unique_id='foreign')))
         self.assertFalse(_powercalc_group_suggested_move(before, dict(after, suggested_object_id='other')))
+
+
+class ControlledYamlDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_exact_owned_publications_without_foreign_task(self):
+        import asyncio
+        from custom_components.ha_entity_renamer.controlled_powercalc_handoff import _await_restored_counters
+        observed = {'sensor.linear': {}}
+        expected = {'sensor.linear', 'sensor.group', 'sensor.fixed'}
+        changed = asyncio.Event()
+        checks = []
+        foreign_gate = asyncio.Event()
+        foreign = asyncio.create_task(foreign_gate.wait())
+        waiter = asyncio.create_task(_await_restored_counters(observed, expected, changed, lambda: checks.append(1)))
+        try:
+            await asyncio.sleep(0)
+            self.assertFalse(waiter.done())
+            observed['sensor.group'] = {}
+            changed.set()
+            await asyncio.sleep(0)
+            self.assertFalse(waiter.done())
+            observed['sensor.fixed'] = {}
+            changed.set()
+            await asyncio.wait_for(waiter, 1)
+            self.assertFalse(foreign.done())
+            self.assertGreaterEqual(len(checks), 2)
+        finally:
+            foreign.cancel()
+            await asyncio.gather(foreign, return_exceptions=True)
+            if not waiter.done():
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+
+    async def test_scope_refusal_is_preserved(self):
+        import asyncio
+        from custom_components.ha_entity_renamer.controlled_powercalc_handoff import _await_restored_counters
+        def refuse():
+            raise RuntimeError('owner changed')
+        with self.assertRaisesRegex(RuntimeError, 'owner changed'):
+            await _await_restored_counters({}, {'sensor.fixed'}, asyncio.Event(), refuse)
