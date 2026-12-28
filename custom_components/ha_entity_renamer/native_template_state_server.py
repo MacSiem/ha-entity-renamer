@@ -108,11 +108,21 @@ class NativeTemplateStateServer(NativeTemplateYAMLServer):
         prepared = await PowercalcPeriodicLease.prepare_controlled(self, guard=self._scope)
         periodic = PowercalcPeriodicLease.acquire_controlled(self, prepared, guard=self._scope)
         self.controlled_periodic = periodic
+        primary = None
         try:
             return await action()
+        except BaseException as error:
+            primary = error
+            raise
         finally:
             try:
                 periodic.release()
+            except BaseException as error:
+                if primary is None:
+                    raise
+                primary.add_note('periodic release failed: ' + str(error))
+                for note in getattr(error, '__notes__', ()):
+                    primary.add_note(note)
             finally:
                 self.controlled_periodic = None
 

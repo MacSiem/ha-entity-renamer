@@ -188,6 +188,7 @@ class PowercalcPeriodicLease:
         obj = object.__new__(cls)
         obj.phase, obj.scope, obj.hass, obj.tracker = phase, scope, hass, tracker
         obj.controlled_root, obj.owner_check = controlled_root, check
+        obj.controlled_binding_check = (preparation.vendor.bindings if controlled_root is not None else None)
         obj.handle, obj.action, obj.store = handle, action, previous_store
         obj.callback, obj.args, obj.context = handle._callback, handle._args, handle._context.copy()
         obj.deadline, obj.refs, obj.vrefs, obj.proof = handle.when(), refs, vrefs, proof
@@ -287,14 +288,39 @@ class PowercalcPeriodicLease:
                  and monitor.get_events(self.tool) == 0
                  and all(monitor.get_local_events(self.tool, code) == monitor.events.PY_START
                          for code in self.proof[0][1]))
-        if monitor.get_tool(self.tool) == 'renamer.powercalc_periodic':
-            self._close_monitor()
-        _need(valid, 'interval_release_uncertain')
+        # Transaction authority may be revoked while our timer remains safely
+        # identifiable. Preserve that refusal, but do not strand the timer.
+        transaction_error = None
         if self.controlled_root is not None:
-            self.owner_check()
-        unchanged(self.refs, *self.proof[0])
-        unchanged(self.vrefs, *self.proof[1])
-        # A deadline elapsed during migration is deliberately scheduled in the
-        # past, so Core runs the original callback immediately on the next turn.
-        self.tracker._timer_handle = self.loop.call_at(self.deadline, self.callback,
-                                                       *self.args, context=self.context)
+            try:
+                self.owner_check()
+            except BaseException as error:
+                transaction_error = error
+        try:
+            _need(valid, 'interval_release_uncertain')
+            unchanged(self.refs, *self.proof[0])
+            unchanged(self.vrefs, *self.proof[1])
+            if self.controlled_binding_check is not None:
+                self.controlled_binding_check()
+        except BaseException as error:
+            if monitor.get_tool(self.tool) == 'renamer.powercalc_periodic':
+                try:
+                    self._close_monitor()
+                except BaseException as cleanup_error:
+                    error.add_note('periodic monitor cleanup failed: ' + type(cleanup_error).__name__)
+            if transaction_error is not None:
+                transaction_error.add_note('periodic timer release uncertain: ' + str(error))
+                raise transaction_error from error
+            raise Refused('powercalc_periodic_interval_release_uncertain') from error
+        try:
+            self._close_monitor()
+            # Keep the original deadline, even when it is already in the past.
+            self.tracker._timer_handle = self.loop.call_at(self.deadline, self.callback,
+                                                           *self.args, context=self.context)
+        except BaseException as error:
+            if transaction_error is not None:
+                transaction_error.add_note('periodic timer release uncertain: ' + str(error))
+                raise transaction_error from error
+            raise Refused('powercalc_periodic_interval_release_uncertain') from error
+        if transaction_error is not None:
+            raise transaction_error
