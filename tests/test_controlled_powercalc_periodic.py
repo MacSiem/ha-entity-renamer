@@ -191,6 +191,94 @@ class ControlledPeriodicReleaseTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(prep.controlled_effect_task)
         self.lease.release()
 
+    async def test_yaml_write_drains_owned_child_and_nested_persistence(self):
+        import asyncio
+        import types
+        from custom_components.ha_entity_renamer.helper_persistence import NativeHelperPersistence
+        from custom_components.ha_entity_renamer.native_template_mixed_state_yaml import _ControlledPowercalcYAMLHooks
+        from custom_components.ha_entity_renamer.powercalc_periodic_lease import _PeriodicPreparation
+        from custom_components.ha_entity_renamer.transaction import Position
+        from custom_components.ha_entity_renamer.yaml_transaction import YAMLTransactionAdapter
+
+        root = object.__new__(NativeTemplateStateServer)
+        root.task, root.bound, root.closed = asyncio.current_task(), True, False
+        root.chain = types.SimpleNamespace(writable=True)
+        root.composition, root.powercalc_population = object(), object()
+        root.hass, root._scope = self.hass, lambda: None
+        root.hass.loop = self.loop
+        self.lease.owner, self.lease.controlled_root = root.task, root
+        root.controlled_periodic = self.lease
+        prep = _PeriodicPreparation(self.hass, object(), (), (), (((), ()), ((), ())))
+        prep.controlled_root, prep.controlled_owner, prep.controlled_used = root, root.task, False
+        prep.controlled_chain, prep.controlled_composition = root.chain, root.composition
+        prep.controlled_population, prep.controlled_effect_task = root.powercalc_population, None
+        prep.vendor = types.SimpleNamespace(bindings=lambda: None, classes={'PreviousStateStore': type(self.store)})
+        with patch.object(PowercalcPeriodicLease, '_acquire_native', side_effect=lambda *a, **k: a[5]):
+            owner_check = PowercalcPeriodicLease.acquire_controlled(root, prep, guard=lambda: None)
+        self.lease.owner_check, self.lease.controlled_preparation = owner_check, prep
+        expected = {'identity': {'entry_id': 'one'}}
+        persistence = object.__new__(NativeHelperPersistence)
+        persistence.lock, persistence.failed = asyncio.Lock(), False
+        persistence._identity = lambda: None
+        persistence.document = lambda: expected
+        persistence.manager = types.SimpleNamespace(_data_to_save=lambda: expected)
+        persistence.hass = object()
+        persistence.store = types.SimpleNamespace(_write_lock=asyncio.Lock())
+        persistence.read = AsyncMock(return_value=expected)
+        def guard():
+            self.lease.check()
+        guard._controlled_periodic = self.lease
+        async def executor(fn, *args):
+            return fn(*args)
+        adapter = object.__new__(YAMLTransactionAdapter)
+        adapter.hass = types.SimpleNamespace(async_add_executor_job=executor)
+        hooks = object.__new__(_ControlledPowercalcYAMLHooks)
+        hooks.adapter = types.SimpleNamespace(handoff=types.SimpleNamespace(root=root))
+        hooks.assert_sources, hooks.checkpoint = Mock(), AsyncMock()
+        hooks.settle_reload = AsyncMock()
+        change = types.SimpleNamespace(files=(), receipt=types.SimpleNamespace(changed_domains=()))
+        seen = []
+        async def save(_):
+            guard()
+            self.assertIsNot(asyncio.current_task(), prep.controlled_lifecycle_task)
+            async def foreign():
+                with self.assertRaisesRegex(Refused, 'controlled_owner_changed'):
+                    guard()
+                with self.assertRaisesRegex(Refused, 'controlled_effect_task_required'):
+                    self.lease.allow_persistence_task(asyncio.current_task())
+            await asyncio.create_task(foreign())
+            await asyncio.sleep(0.01)
+            seen.append('drained')
+        persistence.store.async_save = save
+        async def activate():
+            guard()
+            self.assertIs(asyncio.current_task(), prep.controlled_lifecycle_task)
+            await persistence.flush(expected, guard)
+        hooks.activate = activate
+        with patch('custom_components.ha_entity_renamer.helper_persistence.read_entry', return_value=expected):
+            for reverse in (False, True):
+                hooks.runtime_position = AsyncMock(return_value=Position.BEFORE if reverse else Position.AFTER)
+                await adapter._write(change, guard, reverse=reverse, _trusted_hooks=hooks)
+                self.assertIsNone(prep.controlled_effect_task)
+                self.assertIsNone(prep.controlled_lifecycle_task)
+            async def cancelling_save(value):
+                self.loop.call_soon(root.task.cancel)
+                await save(value)
+            persistence.store.async_save = cancelling_save
+            with self.assertRaises(asyncio.CancelledError):
+                await adapter._write(change, guard, reverse=False, _trusted_hooks=hooks)
+            self.assertEqual(seen, ['drained', 'drained', 'drained'])
+            self.assertIsNone(prep.controlled_effect_task)
+            self.assertIsNone(prep.controlled_lifecycle_task)
+            async def refused():
+                guard()
+                raise Refused('activation_refused')
+            hooks.activate = refused
+            with self.assertRaisesRegex(Refused, 'activation_refused'):
+                await adapter._write(change, guard, reverse=False, _trusted_hooks=hooks)
+            self.assertIsNone(prep.controlled_lifecycle_task)
+        self.lease.release()
+
     async def test_real_energy_forward_and_inverse_guard_the_exact_effect_task(self):
         import asyncio
         import types

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import asdict, dataclass
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -445,19 +446,43 @@ class NativeYAMLRuntimeObserver(Protocol):
         """Full declared inventory, dependent consumers and historical continuity."""
 
 
-async def _settled(awaitable):
+async def _settled(awaitable, *, controlled_periodic=None):
     """Drain native activation before releasing editor locks, even on cancel."""
-    task = asyncio.ensure_future(awaitable)
-    cancelled = False
-    while not task.done():
+    gate = asyncio.get_running_loop().create_future()
+    async def gated():
+        await gate
+        return await awaitable
+    task = asyncio.create_task(gated())
+    try:
+        if controlled_periodic is not None:
+            from .powercalc_periodic_lease import PowercalcPeriodicLease
+            if type(controlled_periodic) is not PowercalcPeriodicLease:
+                raise Refused('controlled_periodic_lease_required')
+            controlled_periodic.allow_lifecycle_task(task)
+        gate.set_result(None)
+    except BaseException:
+        task.cancel()
         try:
-            await asyncio.shield(task)
+            await task
         except asyncio.CancelledError:
-            cancelled = True
-    result = task.result()
-    if cancelled:
-        raise asyncio.CancelledError
-    return result
+            pass
+        if inspect.iscoroutine(awaitable):
+            awaitable.close()
+        raise
+    cancelled = False
+    try:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        result = task.result()
+        if cancelled:
+            raise asyncio.CancelledError
+        return result
+    finally:
+        if controlled_periodic is not None:
+            controlled_periodic.disallow_lifecycle_task(task)
 
 
 class YAMLTransactionAdapter:
@@ -587,6 +612,11 @@ class YAMLTransactionAdapter:
         else:
             from .powercalc_yaml_adapter import _PowercalcYAMLHooks
             owner_bound = type(_trusted_hooks) is _PowercalcYAMLHooks
+            from .native_template_mixed_state_yaml import _ControlledPowercalcYAMLHooks
+            controlled_periodic = (getattr(_trusted_hooks.adapter.handoff.root, 'controlled_periodic', None)
+                if type(_trusted_hooks) is _ControlledPowercalcYAMLHooks else None)
+            if type(_trusted_hooks) is _ControlledPowercalcYAMLHooks and controlled_periodic is None:
+                raise Refused('controlled_periodic_lease_required')
             async def activate_and_settle():
                 try:
                     await _trusted_hooks.activate()
@@ -600,14 +630,14 @@ class YAMLTransactionAdapter:
                 # Its actual native calls are independently shielded/drained.
                 await activate_and_settle()
             else:
-                await _settled(activate_and_settle())
+                await _settled(activate_and_settle(), controlled_periodic=controlled_periodic)
         await checkpoint()
         if _trusted_hooks is None:
             position = await self.observer.position(change)
         elif owner_bound:
             position = await _trusted_hooks.runtime_position()
         else:
-            position = await _settled(_trusted_hooks.runtime_position())
+            position = await _settled(_trusted_hooks.runtime_position(), controlled_periodic=controlled_periodic)
         runtime_check = (self.observer.runtime_check(position)
                          if 'template' in change.receipt.changed_domains else None)
         await checkpoint()

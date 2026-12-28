@@ -69,6 +69,8 @@ class PowercalcPeriodicLease:
         preparation.controlled_chain = root.chain
         preparation.controlled_used = False
         preparation.controlled_effect_task = None
+        preparation.controlled_lifecycle_task = None
+        preparation.controlled_effect_parent = None
         return preparation
 
     @classmethod
@@ -113,7 +115,8 @@ class PowercalcPeriodicLease:
         vendor = preparation.vendor
         def check():
             current = asyncio.current_task()
-            delegated = (current is not None and current is preparation.controlled_effect_task
+            delegated = (current is not None and current in (preparation.controlled_effect_task,
+                                     getattr(preparation, 'controlled_lifecycle_task', None))
                          and getattr(root, 'controlled_periodic', None) is not None
                          and root.controlled_periodic.controlled_preparation is preparation)
             _need((current is preparation.controlled_owner or delegated)
@@ -278,30 +281,55 @@ class PowercalcPeriodicLease:
         unchanged(self.refs, *self.proof[0])
         unchanged(self.vrefs, *self.proof[1])
 
+    def allow_lifecycle_task(self, task):
+        """Authorize the exact drained YAML activation child, never its siblings."""
+        preparation = self.controlled_preparation
+        _need(preparation is not None and asyncio.current_task() is self.owner
+              and getattr(self.controlled_root, 'controlled_periodic', None) is self
+              and getattr(preparation, 'controlled_lifecycle_task', None) is None
+              and preparation.controlled_effect_task is None
+              and type(task) is asyncio.Task and task.get_loop() is self.loop
+              and not task.done(), 'controlled_lifecycle_task_required')
+        self.check()
+        preparation.controlled_lifecycle_task = task
+
+    def disallow_lifecycle_task(self, task):
+        preparation = self.controlled_preparation
+        _need(asyncio.current_task() is self.owner and preparation is not None
+              and getattr(preparation, 'controlled_lifecycle_task', None) is task
+              and preparation.controlled_effect_task is None and task.done(),
+              'controlled_lifecycle_task_changed')
+        preparation.controlled_lifecycle_task = None
+
     def allow_persistence_task(self, task):
         """Authorize only the exact shielded native effect task."""
         preparation = self.controlled_preparation
-        _need(preparation is not None and asyncio.current_task() is self.owner
+        _need(preparation is not None and (asyncio.current_task() is self.owner
+              or (asyncio.current_task() is getattr(preparation, 'controlled_lifecycle_task', None)
+                  and not self.owner.done()))
               and getattr(self.controlled_root, 'controlled_periodic', None) is self
               and preparation.controlled_effect_task is None
               and type(task) is asyncio.Task and task.get_loop() is self.loop
               and not task.done(), 'controlled_effect_task_required')
         self.check()
+        preparation.controlled_effect_parent = asyncio.current_task()
         preparation.controlled_effect_task = task
 
     def disallow_persistence_task(self, task):
         preparation = self.controlled_preparation
-        _need(asyncio.current_task() is self.owner and preparation is not None
+        _need(preparation is not None and asyncio.current_task() is preparation.controlled_effect_parent
               and preparation.controlled_effect_task is task and task.done(),
               'controlled_effect_task_changed')
         preparation.controlled_effect_task = None
+        preparation.controlled_effect_parent = None
 
     def release(self):
         """Restore this exact timer only if no foreign operation touched it."""
         from homeassistant.core import CoreState
         _need(asyncio.current_task() is self.owner and asyncio.get_running_loop() is self.loop
               and not self.closed and (self.controlled_preparation is None
-              or self.controlled_preparation.controlled_effect_task is None), 'owner_release_required')
+              or (self.controlled_preparation.controlled_effect_task is None
+                  and getattr(self.controlled_preparation, 'controlled_lifecycle_task', None) is None)), 'owner_release_required')
         self.closed = True
         monitor = sys.monitoring
         valid = (not self.poisoned and (self.controlled_root is not None or not self.scope.live)
