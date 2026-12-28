@@ -176,3 +176,20 @@ test('an already-sent interrupted attempt does not claim an acknowledgement it n
  const f=fixture(t);f.card._renameLog=[{oldId:'sensor.a',newId:'sensor.b',status:'ok',writePhase:'attempted',completedAt:'2026-10-13T17:00:00.000Z'}];
  const r=JSON.parse(payload(f.card).serialized);assert.equal(r.rows[0].status,'unknown');assert.equal(r.rows[0].reason,'write_outcome_unconfirmed');
 });
+
+test('CSV cells neutralize formulas after format controls while preserving numbers', t => {
+ const dom = new JSDOM('', {runScripts:'dangerously', pretendToBeVisual:true, url:'http://localhost/'});
+ t.after(() => dom.window.close());
+ const source = fs.readFileSync(path.join(root, 'custom_components/ha_entity_renamer/www/ha-entity-renamer.js'), 'utf8');
+ const marker = "      const records = [['record', 'index', 'timestamp'";
+ assert.equal(source.split(marker).length, 2, 'instrument the actual CSV encoder once');
+ dom.window.eval(source.replace(marker, '      globalThis.__testCsvCell = cell;\n' + marker));
+ const card = dom.window.document.createElement('ha-entity-renamer');
+ card._renameLog = [{status:'ok',oldId:'sensor.old',newId:'sensor.new'}];
+ payload(card,'csv');
+ const cell=dom.window.__testCsvCell;
+ for (const value of ['=cmd','\ufeff+1','\u202e@x','\u00ad-1','\u200b=cmd']) {
+   assert.equal(cell(value), `"'${value}"`);
+ }
+ for (const value of [0, 123, 1.5, '123']) assert.equal(cell(value), `"${value}"`);
+});
