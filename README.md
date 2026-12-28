@@ -30,9 +30,9 @@ The HACS minimum of 2025.6.0 is a coarse installation filter, not a claim
 that all later Home Assistant versions support the migration backend. Native
 write paths have version and family-specific checks; availability depends on
 the exact operation and its dependencies. In particular, a read-only result on
-2025.6 is not evidence of migration support. Intermediate versions and beta builds are not covered unless identified below.
-Some read-only functions may remain available; unverified paths refuse or
-report incomplete data rather than granting migration authority. See the
+2025.6 is not evidence of migration support. Intermediate versions and beta builds are not qualified unless identified below.
+On supported but untested versions, the separately confirmed registry-only
+path described below is available; dependency migration is not performed. See the
 [migration guide](MIGRATION.md).
 
 ### Tested versions and scope
@@ -46,7 +46,7 @@ the listed Home Assistant version and dependency configuration.
 | Core 2026.12.0 to 2026.12.3 | The native tests that qualify 2026.11.1 ran on 2026.12.0 and 2026.12.3, including a reviewed rename of a device entity that no YAML configuration uses and its inverse. Every Core file the native checks rely on was reviewed against 2026.11.1 (2026.12.0) and 2026.12.0 (2026.12.3). In 2026.12.1 and 2026.12.2 these files are identical to 2026.12.0; targeted native tests ran on 2026.12.2. Changes that involve Powercalc entities are refused on 2026.12: Powercalc 1.27.0 does not load on Core 2026.12, and Powercalc 1.27.1 has not been qualified with this profile. Unrelated renames with Powercalc installed were last tested on 2026.12.0b3 with Powercalc 1.27.1. |
 | Core 2025.6.0, 2026.10.2 and 2026.10.4 (5.0.0) | On a fresh installation, a reviewed rename of a device entity and the separately reviewed inverse completed, with the registry read back after each step. |
 | Core 2026.11.3 | Uses the 2026.11.1 profile. Of the Core files the native checks rely on, only one log message differs from 2026.11.1. Targeted native tests ran on 2026.11.3. |
-| Other releases newer than 2025.6.0 (not tested) | Use the closest older profile. Home Assistant shows a Repairs warning that this version was not tested and behaviour is unconfirmed; the card and the confirmation before Apply show the same notice. Renaming an entity that no YAML configuration uses is refused on such a release. |
+| Other supported releases outside the qualified list (not tested) | Repairs, the card and the confirmation warn that behaviour is unconfirmed. A separately confirmed registry-only change may be available; dependency migration is not performed. |
 | Core 2024.7.0 and 2025.1.4 (below the minimum) | The card loads and shows current names. Every rename is refused before any change, and Repairs reports the version as unsupported. |
 | Core 2026.12.0b3 | An ordinary reviewed rename and inverse preserved source and consumer history. A separate test with Powercalc 1.27.1 preserved history and ongoing Powercalc readings for an unrelated rename and inverse. Review refused changes to the Powercalc entity and its source when their dependencies could not be verified. |
 | Core 2026.11.1 (MQTT, REST and Command Line built-ins) | Targeted native tests cover qualified independent coexistence and refusal of related, dynamic or changed configuration. They do not establish migration of these integrations’ entities or full end-to-end coverage. |
@@ -108,6 +108,23 @@ the listed Home Assistant version and dependency configuration.
    reversing the rename uses a new Review and Apply with the old and new names
    swapped; it is a separate operation. Check its dependencies and result.
    An uncertain state may require recovery from your full backup.
+
+### Registry-only changes on untested versions
+
+Review identifies this limited mode and lists the registry fields to change.
+Apply requires a separate confirmation. YAML, Powercalc, Energy and Recorder
+dependencies are not rewritten; check and change affected references manually.
+This mode does not qualify or migrate their internal data formats.
+
+After Apply, the card reports that registry fields were observed, but their
+persistence awaits verification after a Home Assistant restart. Do not repeat
+the operation. Use **Check status** after restart. Other rename operations and
+restore are blocked while an operation is unresolved. Once the original is
+verified, **Review reverse** can offer a separately reviewed and confirmed
+registry-only reverse when the current registry still permits it. If the result
+is unknown, check the state and do not repeat the write; reverse may be unavailable.
+**Find previous operations** retrieves server operation status separately from
+the browser's account-scoped card history. An incomplete history is marked as such.
 
 ## Scope and limitations
 
@@ -273,7 +290,8 @@ condition), Review refuses the plan and nothing is written. Depending on the
 configuration, it reports that the selection or automation state could not be
 safely verified. A pending `for:` timer of such an automation
 keeps running and fires as usual.
-A routine Core restart is not implied by every rename.
+A routine Core restart is not implied by every rename. Registry-only changes on
+untested versions require a restart before persistence can be verified.
 
 **Does this send data anywhere?**
 The card communicates with your Home Assistant instance, and the integration

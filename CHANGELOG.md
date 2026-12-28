@@ -2,13 +2,14 @@
 
 ## 5.0.0 (2026-12-28)
 
-- Support Home Assistant releases newer than the last tested one. Such a
-  release uses the closest older tested profile and is marked untested: a
-  Repairs warning, a notice in the card and a line in the dialog before any
-  write say that behaviour on that version is unconfirmed. Each native
-  change still checks the stored data formats and is refused before any
-  effect when they differ. Releases older than 2025.6.0 are refused, and
-  Repairs reports them as unsupported.
+- On supported but untested Home Assistant versions, show a Repairs warning,
+  card notice and confirmation warning. A separately confirmed registry-only
+  change is available when its selection can be verified. YAML, Powercalc,
+  Energy and Recorder dependencies are not rewritten and need manual attention.
+  The registry observation awaits persistence verification after a Home Assistant
+  restart; unresolved operations block further changes. A verified operation may
+  offer a separately reviewed and confirmed reverse. Never repeat an unknown write.
+  Releases older than 2025.6.0 are refused.
 - Home Assistant 2026.12.0 to 2026.12.3 are supported with the same scope
   as 2026.11.1, including renames of device entities and other entities that
   no YAML configuration uses. Home Assistant 2026.11.3 is supported with the
@@ -33,11 +34,6 @@
   longer stops with the generic "The rename review could not be verified"
   error. On releases older than 2025.6.0, preparing a review is refused with
   a message to update Home Assistant.
-- On a Home Assistant release that was not tested, renaming an entity that
-  no YAML configuration uses (for example an entity of a device) is refused
-  with "renaming an entity that no YAML configuration uses cannot be verified
-  yet" instead of the generic "The rename review could not be verified"
-  error. Nothing is written in either case.
 - On Home Assistant 2026.11 and newer, a rename that would need the
   script-scoped checks is now refused as "This selection cannot be verified
   for migration" instead of the generic "The rename review could not be
