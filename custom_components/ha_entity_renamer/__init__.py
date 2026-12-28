@@ -235,6 +235,17 @@ class Runtime:
     loaded: bool = True
     unloading: bool = False
     reviews: dict = field(default_factory=dict, repr=False)
+    unqualified_journal: object = None
+    unqualified_ready: bool = False
+    unqualified_reviews: dict = field(default_factory=dict, repr=False)
+
+    async def _require_unqualified_clear(self):
+        from .transaction import Refused
+        if self.unqualified_journal is None:
+            return  # Legacy synthetic Runtime fixtures have no installed journal.
+        if not self.unqualified_ready or any(row['state'] != 'applied'
+                for row in (await self.unqualified_journal.all()).values()):
+            raise Refused('unresolved_operation_overlap')
 
     async def _recovery(self, hass, action, operation_id=None, fingerprint=None, *, guard, refresh):
         from .recovery_controller import RecoveryController
@@ -257,6 +268,9 @@ class Runtime:
             current()  # Fresh identity/role after the native FIFO lock wait.
             await refresh()
             current()
+            if action == 'restore':
+                await self._require_unqualified_clear()
+                current()
             controller = RecoveryController(hass, self, guard=current, refresh=refresh)
             if action == 'inspect':
                 result = await controller.inspect(operation_id, fingerprint)
@@ -340,6 +354,8 @@ class Runtime:
         current()
         async with self.operation_lock:
             await refresh()
+            current()
+            await self._require_unqualified_clear()
             current()
             selected = _review_selected_sources(hass, mapping, entity_names, device_names)
             if retry:
@@ -608,6 +624,8 @@ class Runtime:
         async with self.operation_lock:
             await refresh()
             current()
+            await self._require_unqualified_clear()
+            current()
             review = self.reviews.get(operation_id)
             if (type(review) is not _PreparedReview or type(actor_id) is not str
                     or review.actor_id != actor_id or review.plan.fingerprint != fingerprint
@@ -848,6 +866,9 @@ async def _async_setup_entry_locked(hass, entry):
         await preparations.initialize()
         from .review_retention import async_reclaim_reviews
         preparations, journal = await async_reclaim_reviews(hass, guard=lambda: None)
+        from .unqualified_registry_journal import native_unqualified_journal
+        unqualified_journal = native_unqualified_journal(hass)
+        await unqualified_journal.initialize()
     except Exception as error:
         raise ConfigEntryNotReady('Migration recovery data could not be verified') from error
     try:
@@ -856,11 +877,22 @@ async def _async_setup_entry_locked(hass, entry):
     except Exception as error:
         raise ConfigEntryNotReady(f'Card resource setup failed: {error}') from error
     runtime = Runtime(entry.entry_id, journal, preparations)
+    runtime.unqualified_journal = unqualified_journal
     entry.runtime_data = runtime
     if not hass.data.get(DATA_WEBSOCKETS):
         async_register(hass)
         hass.data[DATA_WEBSOCKETS] = True
     hass.data[DATA_RUNTIME] = runtime
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+    from .unqualified_registry_execution import verify_started
+    async def verify_unqualified(_event=None):
+        if hass.data.get(DATA_RUNTIME) is runtime and runtime.loaded and not runtime.unloading:
+            await verify_started(hass, runtime)
+    if hass.state is CoreState.running:
+        await verify_unqualified()
+    else:
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, verify_unqualified)
     _sync_core_issue(hass)
     return True
 

@@ -131,6 +131,11 @@ class UnqualifiedRegistryJournal:
             raise
         self.records = checked
 
+    async def all(self):
+        async with self.lock:
+            self._ready()
+            return deepcopy(self.records)
+
     async def status(self, operation):
         async with self.lock:
             self._ready()

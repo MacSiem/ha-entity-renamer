@@ -27,6 +27,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_preview)
     websocket_api.async_register_command(hass, ws_prepare)
     websocket_api.async_register_command(hass, ws_apply)
+    websocket_api.async_register_command(hass, ws_unqualified_status)
     websocket_api.async_register_command(hass, ws_recovery_inspect)
     websocket_api.async_register_command(hass, ws_recovery_restore)
 
@@ -250,15 +251,9 @@ async def ws_prepare(hass, connection, message):
         await refresh()
         mapping, names, devices = _ordinary_selection(message)
         if not version_status['core_qualified']:
-            # This preview has no operation ID and cannot authorize apply.  It
-            # uses only public live registry lookups, not a borrowed profile's
-            # storage schema or dependency migration machinery.
-            from homeassistant.helpers import entity_registry, device_registry
-            from .unqualified_registry_preview import preview
-            async with runtime.operation_lock:
-                await refresh()
-                result = preview(entity_registry.async_get(hass), device_registry.async_get(hass),
-                                 mapping, names, devices, guard)
+            from .unqualified_registry_execution import prepare
+            result = await prepare(hass, runtime, mapping, names, devices,
+                                   connection.user.id, version_status['core_version'], guard, refresh)
         else:
             result = await runtime.native_yaml_prepare(hass, mapping, entity_names=names,
                 device_names=devices, actor_id=connection.user.id, guard=guard, refresh=refresh)
@@ -321,8 +316,9 @@ async def ws_prepare(hass, connection, message):
         }.get(str(error), ('unsupported_selection', 'This selection cannot be verified for migration'))
         connection.send_error(message['id'], code, text)
     except Exception as error:
+        from .unqualified_registry_execution import Refused as LimitedRefused
         from .unqualified_registry_preview import PreviewRefused
-        if type(error) is PreviewRefused:
+        if type(error) in (PreviewRefused, LimitedRefused):
             connection.send_error(message['id'], 'registry_preview_refused',
                                   'The registry selection cannot be reviewed; nothing was changed')
             return
@@ -341,7 +337,8 @@ async def ws_prepare(hass, connection, message):
 
 @websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/apply',
     vol.Required('operation_id'): vol.All(str, vol.Match(r'[A-Za-z0-9_-]{1,80}\Z')),
-    vol.Required('fingerprint'): vol.All(str, vol.Match(r'[0-9a-f]{64}\Z'))})
+    vol.Required('fingerprint'): vol.All(str, vol.Match(r'[0-9a-f]{64}\Z')),
+    vol.Optional('confirm_unqualified', default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_apply(hass, connection, message):
@@ -356,8 +353,17 @@ async def ws_apply(hass, connection, message):
     actor_id = connection.user.id
     try:
         await refresh()
-        result = await runtime.native_yaml_apply(hass, message['operation_id'],
-            message['fingerprint'], actor_id=actor_id, guard=guard, refresh=refresh)
+        if message['operation_id'].startswith('limited-'):
+            from .core_profile import status as core_status
+            from .unqualified_registry_execution import apply
+            version = core_status()
+            if not version['core_supported'] or version['core_qualified']:
+                raise Refused('unqualified_version_changed')
+            result = await apply(hass, runtime, message['operation_id'], message['fingerprint'],
+                actor_id, version['core_version'], message.get('confirm_unqualified') is True, guard, refresh)
+        else:
+            result = await runtime.native_yaml_apply(hass, message['operation_id'],
+                message['fingerprint'], actor_id=actor_id, guard=guard, refresh=refresh)
         guard()  # No new IO after the native final source/history/auth fence.
     except PermissionError:
         connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
@@ -372,7 +378,11 @@ async def ws_apply(hass, connection, message):
                 else 'apply_refused')
         connection.send_error(message['id'], code,
                               'The retained rename review could not be applied; check status')
-    except Exception:
+    except Exception as error:
+        from .unqualified_registry_execution import Refused as LimitedRefused
+        if type(error) is LimitedRefused:
+            connection.send_error(message['id'], 'apply_refused', 'The registry review could not be applied; check status')
+            return
         # The review may already be consumed. Never retry an uncertain write or
         # expose source paths, exception strings, native payloads or tokens.
         connection.send_error(message['id'], 'apply_unavailable',
@@ -381,9 +391,36 @@ async def ws_apply(hass, connection, message):
         from .post_effect_outcome import POST_EFFECT_HISTORY_UNVERIFIED
         reply = {key: result[key] for key in (
             'operation_id', 'fingerprint', 'state', 'migration_ready', 'family_complete')}
+        if result.get('mode') == 'unqualified_registry':
+            reply.update({'mode': result['mode'], 'dependencies': result['dependencies']})
         if result.get('reason') == POST_EFFECT_HISTORY_UNVERIFIED:
             reply['warning'] = POST_EFFECT_HISTORY_UNVERIFIED
         connection.send_result(message['id'], reply)
+
+
+@websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/unqualified/status'})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_unqualified_status(hass, connection, message):
+    from . import Runtime
+    runtime = hass.data.get(DATA_RUNTIME)
+    if type(runtime) is not Runtime or not runtime.loaded or runtime.unloading:
+        connection.send_error(message['id'], 'unavailable', 'Entity Renamer backend is not loaded')
+        return
+    guard, refresh = _recovery_authority(hass, connection, runtime)
+    try:
+        await refresh()
+        rows = await runtime.unqualified_journal.all()
+        guard()
+        result = [{'operation_id': key, 'fingerprint': row['fingerprint'],
+                   'state': 'unknown' if row['state'] == 'intent' else row['state']}
+                  for key, row in sorted(rows.items())]
+        connection.send_result(message['id'], {'operations': result,
+            'startup_verification_complete': runtime.unqualified_ready})
+    except PermissionError:
+        connection.send_error(message['id'], 'unauthorized', 'Administrator permissions are required')
+    except Exception:
+        connection.send_error(message['id'], 'unavailable', 'Registry operation status is unavailable')
 
 
 async def _read_recovery(hass, connection, message, *, action):

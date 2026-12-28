@@ -68,7 +68,7 @@ class PrepareRouteTest(unittest.TestCase):
         import types
         from unittest.mock import MagicMock, patch
         from test_device_info_readd import _fake_core
-        entities = Registry({'light.bed': SimpleNamespace(entity_id='light.bed', name=None)})
+        entities = Registry({'light.bed': SimpleNamespace(id='stable-uuid', entity_id='light.bed', name=None)})
         devices = Registry({})
         modules = _fake_core('2026.10.0', devices, entities)
         components = types.ModuleType('homeassistant.components')
@@ -86,10 +86,16 @@ class PrepareRouteTest(unittest.TestCase):
             with patch.dict(sys.modules, modules):
                 import custom_components.ha_entity_renamer as backend
                 from custom_components.ha_entity_renamer import websocket_api as api
-                runtime = backend.Runtime('fixture', object(), object())
+                async def empty_active():
+                    return ()
+                async def empty_all():
+                    return {}
+                runtime = backend.Runtime('fixture', SimpleNamespace(active=empty_active), object())
+                runtime.unqualified_journal = SimpleNamespace(all=empty_all)
+                runtime.unqualified_ready = True
                 runtime.loaded, runtime.unloading = True, False
                 runtime.native_yaml_prepare = MagicMock(side_effect=AssertionError('writer route reached'))
-                hass = SimpleNamespace(data={backend.DATA_RUNTIME: runtime})
+                hass = SimpleNamespace(data={backend.DATA_RUNTIME: runtime}, loop=SimpleNamespace(time=lambda: 0))
                 replies = []
                 connection = SimpleNamespace(user=SimpleNamespace(id='admin'),
                     send_result=lambda _, value: replies.append(value),
@@ -99,8 +105,9 @@ class PrepareRouteTest(unittest.TestCase):
                 with patch.object(api, '_recovery_authority', return_value=(lambda: None, refresh)):
                     asyncio.run(api.ws_prepare(hass, connection, {'id': 1, 'entities': [
                         {'entity_id': 'light.bed', 'new_entity_id': 'light.room'}]}))
-                self.assertEqual(replies[0]['mode'], 'unqualified_registry_preview')
-                self.assertFalse(replies[0]['apply_available'])
+                self.assertEqual(replies[0]['mode'], 'unqualified_registry')
+                self.assertTrue(replies[0]['apply_available'])
+                self.assertTrue(replies[0]['confirmation_required'])
                 runtime.native_yaml_prepare.assert_not_called()
         finally:
             for key in list(sys.modules):
